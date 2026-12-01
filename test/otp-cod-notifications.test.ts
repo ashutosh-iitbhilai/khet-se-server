@@ -170,7 +170,7 @@ describe('notifications', () => {
       return b.data.some((n: { type: string }) => n.type === 'order_new_farmer') ? b : null;
     });
     expect(farmerBox.data[0].title).toBe(`New order ${order.orderNumber}`);
-    expect(await OutboxMessage.countDocuments({ template: 'order_new_farmer', channel: 'sms', status: 'pending' })).toBe(1);
+    expect(await OutboxMessage.countDocuments({ template: 'order_new_farmer', channel: 'sms', status: 'pending', 'vars.orderId': order.id })).toBe(1);
 
     const put = (status: string) => http().put(`/api/orders/${order.id}/status`).set(auth(farm.token)).send({ groupId: order.groups[0]._id, status });
     await put('accepted').expect(200);

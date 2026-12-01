@@ -16,3 +16,10 @@ process.env.ROAD_DISTANCE_ENABLED = 'false';
 process.env.RAZORPAY_KEY_ID ??= '';
 process.env.RAZORPAY_KEY_SECRET ??= '';
 process.env.RAZORPAY_WEBHOOK_SECRET ??= '';
+// Tests never reach real services, whatever the developer's .env holds.
+process.env.EMAIL_PROVIDER = 'log';
+process.env.EMAIL_API_KEY = '';
+process.env.SMS_PROVIDER = 'log';
+process.env.CLOUDINARY_CLOUD_NAME = '';
+process.env.CLOUDINARY_API_KEY = '';
+process.env.CLOUDINARY_API_SECRET = '';
