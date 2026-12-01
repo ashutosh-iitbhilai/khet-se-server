@@ -2,8 +2,9 @@
  * OTP login and sign-up, cash-on-delivery only, and the notifications module
  * (inbox, outbox dispatch with retries, workflow and order events).
  */
+import request from 'supertest';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { addListing, auth, createAdmin, createCustomer, createFarm, eastKm, http, placeOrder, registerUser, submitApplication, uniquePhone, useDatabase } from './helpers';
+import { addListing, app, auth, createAdmin, createCustomer, createFarm, eastKm, http, placeOrder, registerUser, submitApplication, uniquePhone, useDatabase } from './helpers';
 import { testSmsOutbox, dispatchOutbox, OutboxMessage, Notification } from '../src/modules/notifications';
 import { OtpChallenge } from '../src/modules/otp-auth';
 import * as sms from '../src/modules/notifications/sms';
@@ -147,6 +148,67 @@ describe('cash on delivery only', () => {
       .send({ items: [{ listing, quantity: 1 }], addressId: customer.addressId, expectedTotal: q.grandTotal })
       .expect(201);
     expect(res.body.data.order).toMatchObject({ paymentMethod: 'cod', paymentStatus: 'cod_pending' });
+  });
+});
+
+describe('forgot password by SMS code', () => {
+  const resetRequest = (phone: string) => http().post('/api/auth/otp/reset/request').send({ phone });
+  const reset = (phone: string, code: string, password: string) => http().post('/api/auth/otp/reset').send({ phone, code, password });
+  const login = (phone: string, password: string) => http().post('/api/auth/login').send({ identifier: phone, password });
+
+  it('sets a new password, ends old sessions and signs the person in', async () => {
+    const u = await registerUser('customer');
+    const device = request.agent(app);
+    await device.post('/api/auth/login').send({ identifier: u.phone, password: 'pass1234' }).expect(200);
+    const sent = await resetRequest(u.phone).expect(200);
+    expect(sent.body.data).toMatchObject({ length: 6, resendInSeconds: 30 });
+    const m = [...testSmsOutbox].reverse().find((s) => s.to === u.phone);
+    expect(m?.text).toContain('reset your Khet Se password');
+    const code = codeFor(u.phone)!;
+
+    // Too-weak passwords are refused before the code is used.
+    expect((await reset(u.phone, code, 'short')).status).toBe(400);
+    const r = await reset(u.phone, code, 'newpass987').expect(200);
+    expect(r.body.data.user.id).toBe(u.user.id);
+    // The old session is ended and the old password no longer works.
+    await device.post('/api/auth/refresh').expect(401);
+    expect((await login(u.phone, 'pass1234')).status).toBe(401);
+    expect((await login(u.phone, 'newpass987')).status).toBe(200);
+    // The code works once.
+    expect((await reset(u.phone, code, 'another987')).body.error.code).toBe('OTP_EXPIRED');
+  });
+
+  it('keeps login codes and reset codes apart', async () => {
+    const u = await registerUser('farmer');
+    await requestCode(u.phone).expect(200);
+    const loginCode = codeFor(u.phone)!;
+    expect((await reset(u.phone, loginCode, 'newpass987')).body.error.code).toBe('OTP_EXPIRED');
+
+    await OtpChallenge.collection.updateMany({ phone: u.phone }, { $set: { createdAt: new Date(Date.now() - 60_000) } });
+    await resetRequest(u.phone).expect(200);
+    const resetCode = codeFor(u.phone)!;
+    expect((await verify(u.phone, resetCode)).body.error.code).toBe('OTP_EXPIRED');
+    expect((await login(u.phone, 'pass1234')).status).toBe(200);
+  });
+
+  it('answers the same for unknown numbers, sends nothing, and limits wrong codes', async () => {
+    const unknown = uniquePhone();
+    const before = testSmsOutbox.length;
+    const r = await resetRequest(unknown).expect(200);
+    expect(r.body.data.sentTo).toBe(`•••••${unknown.slice(-5)}`);
+    expect(testSmsOutbox.length).toBe(before);
+    expect((await reset(unknown, '123456', 'newpass987')).status).toBe(400);
+    // Resend limit applies to unknown numbers too.
+    expect((await resetRequest(unknown)).body.error.code).toBe('OTP_TOO_SOON');
+
+    const u = await registerUser('customer');
+    await resetRequest(u.phone).expect(200);
+    const right = codeFor(u.phone)!;
+    const wrong = right === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 4; i++) expect((await reset(u.phone, wrong, 'newpass987')).body.error.code).toBe('OTP_INVALID');
+    expect((await reset(u.phone, wrong, 'newpass987')).body.error.code).toBe('OTP_LOCKED');
+    expect((await reset(u.phone, right, 'newpass987')).status).toBe(400);
+    expect((await login(u.phone, 'pass1234')).status).toBe(200);
   });
 });
 

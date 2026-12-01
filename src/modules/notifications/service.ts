@@ -157,6 +157,7 @@ export async function outboxHealth() {
 // ─── Login codes ────────────────────────────────────────────────────────────
 
 /** Sends a login code right away. The code is never written to the database or the outbox. */
-export async function sendOtp(phone: string, code: string, minutes: number) {
-  await sendSms({ to: phone, template: 'otp', vars: { otp: code }, text: `${code} is your Khet Se login code. It expires in ${minutes} minutes. Do not share it with anyone.` });
+export async function sendOtp(phone: string, code: string, minutes: number, purpose: 'login' | 'reset' = 'login') {
+  const what = purpose === 'reset' ? 'code to reset your Khet Se password' : 'Khet Se login code';
+  await sendSms({ to: phone, template: 'otp', vars: { otp: code }, text: `${code} is your ${what}. It expires in ${minutes} minutes. Do not share it with anyone.` });
 }

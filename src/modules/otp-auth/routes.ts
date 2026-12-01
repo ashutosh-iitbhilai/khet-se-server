@@ -4,6 +4,7 @@ import { validate } from '../../middleware/validate';
 import { limiter } from '../../middleware/rateLimit';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { mobile } from '../../validators/common';
+import { password } from '../../validators/auth.validator';
 import { sendAuth, sessionMeta } from '../../controllers/auth.controller';
 import * as otp from './service';
 
@@ -14,6 +15,9 @@ const verifyLimiter = limiter({ windowMs: 15 * 60_000, limit: 30, message: 'Too 
 const requestSchema = z.object({ body: z.object({ phone: mobile }) });
 const verifySchema = z.object({
   body: z.object({ phone: mobile, code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code') }),
+});
+const resetSchema = z.object({
+  body: z.object({ phone: mobile, code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code'), password }),
 });
 const signupSchema = z.object({
   body: z.object({
@@ -38,6 +42,14 @@ otpRoutes.post('/verify', verifyLimiter, validate(verifySchema), asyncHandler(as
 }));
 otpRoutes.post('/signup', verifyLimiter, validate(signupSchema), asyncHandler(async (req, res) => {
   sendAuth(res, 201, await otp.signupWithOtp(req.body, sessionMeta(req)));
+}));
+
+// Forgot password by SMS code.
+otpRoutes.post('/reset/request', sendLimiter, validate(requestSchema), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await otp.requestOtp(req.body.phone, req.ip, 'reset') });
+}));
+otpRoutes.post('/reset', verifyLimiter, validate(resetSchema), asyncHandler(async (req, res) => {
+  sendAuth(res, 200, await otp.resetWithOtp(req.body.phone, req.body.code, req.body.password, sessionMeta(req)));
 }));
 
 export default otpRoutes;

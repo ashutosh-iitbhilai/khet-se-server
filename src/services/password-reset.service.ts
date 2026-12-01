@@ -21,7 +21,7 @@ const hash = (token: string) => crypto.createHash('sha256').update(token).digest
  */
 export async function requestReset(who: { email: string } | { phone: string }, meta: { ip?: string } = {}): Promise<void> {
   const user = await User.findOne({ ...who, status: 'active' }, '_id name email');
-  // Mobile-only accounts have no email to send to (SMS reset is not set up yet).
+  // Mobile-only accounts have no email: they reset with an SMS code (/api/auth/otp/reset).
   if (!user?.email) return;
 
   const recent = await PasswordReset.exists({ user: user._id, usedAt: null, createdAt: { $gt: new Date(Date.now() - RESEND_COOLDOWN_MS) } });

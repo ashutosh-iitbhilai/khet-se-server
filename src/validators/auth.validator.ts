@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { mobile, normalizePhone } from './common';
 
-const password = z
+export const password = z
   .string()
   .min(8, 'Password must be at least 8 characters')
   .max(72, 'Password is too long')

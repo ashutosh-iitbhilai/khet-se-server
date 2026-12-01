@@ -1,7 +1,7 @@
 # OTP Login, Cash on Delivery and Notifications
 
 Status: implemented and tested.
-- Server: 172/172 tests (12 new).
+- Server: 176/176 tests (15 for OTP, including 3 for reset by SMS).
 - Client: 23/23 tests, typecheck clean.
 - Checked in the browser: OTP sign-up as a new customer, the cash-on-delivery checkout, an order whose farmer SMS went through the outbox, the inbox, and "mark all as read".
 
@@ -31,7 +31,16 @@ Name + role   → POST /api/auth/otp/signup → account created (customer or far
 - Requesting a code says nothing about whether the number has an account.
 - If the SMS cannot be sent, no code is created and the user sees "try again".
 - Suspended accounts are refused after the code.
-- Password login, Google sign-in and "forgot password" still work. The login page shows two tabs, **Code by SMS** (default) and **Password**.
+- **Forgot password by SMS code:**
+  ```
+  Mobile number          → POST /api/auth/otp/reset/request → 6-digit code by SMS
+  Code + new password    → POST /api/auth/otp/reset → password changed, every other device
+                           signed out, open email reset links cancelled, signed in here
+  ```
+  - Reset codes and login codes are kept apart: one never works for the other.
+  - Same limits as login codes. A code goes only to a number with an active account, but the answer is the same either way.
+  - The forgot-password page has two tabs, **Code by SMS** (default) and **Email link**. Mobile-only accounts can now reset too.
+- Password login, Google sign-in and the email reset link still work. The login page shows two tabs, **Code by SMS** (default) and **Password**.
 - **Development:** with `SMS_PROVIDER=log`, the code is printed in the API log.
 - **Production:** OTP login turns on only with a real SMS provider. Until then `/api/auth/providers` reports `otp: false` and the page shows password login only.
 
