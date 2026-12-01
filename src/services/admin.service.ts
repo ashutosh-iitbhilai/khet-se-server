@@ -7,7 +7,6 @@ import { Types, type FilterQuery } from 'mongoose';
 import { AdminAction, type AdminActionType } from '../models/AdminAction';
 import { Address } from '../models/Address';
 import { Delivery } from '../models/Delivery';
-import { DeliveryPartner } from '../models/DeliveryPartner';
 import { Farm } from '../models/Farm';
 import { Farmer } from '../models/Farmer';
 import { Inventory } from '../models/Inventory';
@@ -41,7 +40,7 @@ export async function overview() {
   const week = new Date(now - 7 * DAY);
   const month = new Date(now - 30 * DAY);
 
-  const [roles, suspended, profilePending, organicPending, ordersToday, ordersWeek, groupStatus, gmv, cod, refunds, jobs, partnersOnline, recent] = await Promise.all([
+  const [roles, suspended, profilePending, organicPending, ordersToday, ordersWeek, groupStatus, gmv, cod, refunds, jobs, recent] = await Promise.all([
     User.aggregate<{ _id: UserRole; n: number }>([{ $group: { _id: '$role', n: { $sum: 1 } } }]),
     User.countDocuments({ status: 'suspended' }),
     Farmer.countDocuments({ profileStatus: 'pending' }),
@@ -66,7 +65,6 @@ export async function overview() {
     ]),
     Order.find({ refundDue: { $gt: 0 } }, 'refundDue refundsSettled').lean(),
     Delivery.aggregate<{ _id: string; n: number }>([{ $match: { mode: 'partner' } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
-    DeliveryPartner.countDocuments({ isOnline: true }),
     Order.find({}, 'orderNumber grandTotal status paymentMethod paymentStatus createdAt address.name').sort({ createdAt: -1 }).limit(8).lean(),
   ]);
   const count = <T extends { _id: string; n: number }>(rows: T[], key: string) => rows.find((r) => r._id === key)?.n ?? 0;
@@ -76,7 +74,6 @@ export async function overview() {
     users: {
       customers: count(roles, 'customer'),
       farmers: count(roles, 'farmer'),
-      partners: count(roles, 'delivery'),
       admins: count(roles, 'admin'),
       suspended,
     },
@@ -93,7 +90,7 @@ export async function overview() {
       refundsOutstanding: Math.round(refundRows.reduce((a, b) => a + b, 0) * 100) / 100,
       refundsOutstandingOrders: refundRows.length,
     },
-    deliveries: { open: count(jobs, 'requested'), assigned: count(jobs, 'assigned'), onTheWay: count(jobs, 'out_for_delivery'), partnersOnline },
+    deliveries: { open: count(jobs, 'requested'), assigned: count(jobs, 'assigned'), onTheWay: count(jobs, 'out_for_delivery') },
     recentOrders: recent.map((o) => ({ id: String(o._id), orderNumber: o.orderNumber, customer: o.address.name, total: o.grandTotal, status: o.status, paymentMethod: o.paymentMethod, paymentStatus: o.paymentStatus, createdAt: o.createdAt })),
   };
 }
@@ -178,13 +175,6 @@ export async function userDetail(id: string) {
         sales: Object.fromEntries(sales.map((s) => [s._id, { groups: s.n, total: s.total }])),
       },
     };
-  }
-  if (user.role === 'delivery') {
-    const partner = await DeliveryPartner.findOne({ user: user._id }).lean();
-    const jobs = partner
-      ? await Delivery.aggregate<{ _id: string; n: number; earned: number }>([{ $match: { partner: partner._id } }, { $group: { _id: '$status', n: { $sum: 1 }, earned: { $sum: '$payout' } } }])
-      : [];
-    return { ...base, actions, partner: partner && { vehicle: partner.vehicle, base: partner.baseLabel, serviceRadiusKm: partner.serviceRadiusKm, isOnline: partner.isOnline, jobs: Object.fromEntries(jobs.map((j) => [j._id, { count: j.n, payout: j.earned }])) } };
   }
   return { ...base, actions };
 }

@@ -6,9 +6,8 @@ export const updatePartnerProfileSchema = z.object({
   body: z
     .object({
       vehicle: z.enum(VEHICLES).optional(),
-      base: z.object({ lng: longitude, lat: latitude, label: z.string().trim().max(120).optional() }).optional(),
-      serviceRadiusKm: z.coerce.number().min(1).max(30).optional(),
-      isOnline: z.boolean().optional(),
+      // null clears the base (open deliveries are then listed by due date).
+      base: z.object({ lng: longitude, lat: latitude, label: z.string().trim().max(120).optional() }).nullable().optional(),
     })
     .refine((b) => Object.keys(b).length > 0, 'Nothing to update'),
 });
@@ -16,7 +15,7 @@ export const updatePartnerProfileSchema = z.object({
 export const availableJobsSchema = z.object({ query: z.object({ ...pagination }) });
 
 export const myJobsSchema = z.object({
-  query: z.object({ view: z.enum(['active', 'completed']).default('active'), ...pagination }),
+  query: z.object({ view: z.enum(['active', 'completed']).default('active'), mine: z.enum(['true', 'false']).optional(), ...pagination }),
 });
 
 export const jobIdSchema = z.object({ params: idParams });

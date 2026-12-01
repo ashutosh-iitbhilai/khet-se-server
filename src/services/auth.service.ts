@@ -2,7 +2,6 @@ import bcrypt from 'bcryptjs';
 import { User, type UserDocument } from '../models/User';
 import { ApiError } from '../utils/ApiError';
 import { ensureFarmerForUser } from './farmer.service';
-import { ensurePartnerForUser } from './delivery.service';
 import { startSession, type IssuedTokens, type SessionMeta } from './session.service';
 import type { LoginInput, RegisterInput } from '../validators/auth.validator';
 
@@ -33,7 +32,6 @@ export async function register(input: RegisterInput, meta: SessionMeta = {}): Pr
 
   // Farmers get an (empty) profile immediately so the dashboard can guide onboarding.
   if (user.role === 'farmer') await ensureFarmerForUser(user._id);
-  if (user.role === 'delivery') await ensurePartnerForUser(user._id);
 
   return startSession(user, meta);
 }

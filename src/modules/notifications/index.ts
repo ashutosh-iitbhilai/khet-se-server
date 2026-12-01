@@ -7,7 +7,7 @@
  */
 export { Notification, OutboxMessage } from './models';
 export { notify, dispatchOutbox, sendOtp, inbox, unreadCount, markRead, markAllRead, outboxHealth } from './service';
-export { registerNotificationHooks, orderPlaced, orderGroupChanged } from './events';
+export { registerNotificationHooks, orderPlaced, orderGroupChanged, deliveryRequested } from './events';
 export { smsDeliverable, testSmsOutbox } from './sms';
 export { TEMPLATES, type TemplateName } from './templates';
 export { default as notificationRoutes } from './routes';

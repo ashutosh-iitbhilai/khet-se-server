@@ -9,6 +9,7 @@ import type { ClientSession, Types } from 'mongoose';
 import { onTransition, type TransitionEvent } from '../../core/workflow';
 import { Farmer } from '../../models/Farmer';
 import { Product } from '../../models/Product';
+import { User } from '../../models/User';
 import type { OrderDocument } from '../../models/Order';
 import { logger } from '../../utils/logger';
 import { notify } from './service';
@@ -144,5 +145,23 @@ export function orderGroupChanged(order: OrderDocument, groupId: string, to: str
       const user = await farmerUser(g.farmer);
       if (user) await notify(user, 'order_cancelled_farmer', vars, { dedupeKey: `${key}:farmer` });
     }
+  });
+}
+
+/** A farmer handed a delivery to Khet Se: every active admin sees it. */
+export function deliveryRequested(order: OrderDocument, groupId: string) {
+  const g = order.groups.id(groupId);
+  if (!g) return;
+  safely(`delivery request ${order.orderNumber}`, async () => {
+    const admins = await User.find({ role: 'admin', status: 'active' }, '_id').lean();
+    const vars = {
+      farmName: g.farmName,
+      orderNumber: order.orderNumber,
+      distance: String(Math.round(g.distanceKm * 10) / 10),
+      cash: rupees(order.paymentMethod === 'cod' && !g.paymentCollected ? g.total : 0),
+      date: day(g.scheduledFor),
+    };
+    // A farmer may withdraw and ask again; each request is news, so no dedupe key here.
+    for (const a of admins) await notify(a._id, 'delivery_requested', vars);
   });
 }

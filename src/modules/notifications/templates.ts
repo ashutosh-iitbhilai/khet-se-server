@@ -68,6 +68,13 @@ export const TEMPLATES = {
     link: '/farmer/orders',
   }),
 
+  // ── Admin (Khet Se delivers) ──────────────────────────────────────────────
+  delivery_requested: (v) => ({
+    title: `Delivery needed: ${v.farmName}`,
+    body: `Order ${v.orderNumber}, ${v.distance} km to the customer${v.cash !== '0' ? `, collect ₹${v.cash} cash` : ''}. Due ${v.date}.`,
+    link: '/admin/deliveries',
+  }),
+
   // ── Farmer onboarding and verification ────────────────────────────────────
   application_approved: () => ({
     title: 'You are verified',

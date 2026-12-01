@@ -1,5 +1,4 @@
 import { Types, type PipelineStage } from 'mongoose';
-import { DELIVERY, partnerPayout } from '../config/delivery';
 import { Delivery, type DeliveryDocument, type DeliveryStatus } from '../models/Delivery';
 import { DeliveryPartner, type DeliveryPartnerDocument, type Vehicle } from '../models/DeliveryPartner';
 import { Farm } from '../models/Farm';
@@ -11,18 +10,22 @@ import { logger } from '../utils/logger';
 import { pageMeta, skipFor } from '../utils/pagination';
 import { requireFarmer } from './farmer.service';
 import { forFarmer, transitionGroup } from './order/order.service';
+import { deliveryRequested } from '../modules/notifications';
 
-// ─── Partner profile ────────────────────────────────────────────────────────
+// ─── Courier profile ────────────────────────────────────────────────────────
+//
+// Khet Se's own admins do the deliveries (there is no separate delivery-partner account).
+// Each admin who delivers gets a small courier profile: vehicle and an optional base, used to
+// sort open deliveries by pickup distance. Deliveries are team work: any admin can pick up,
+// hand over or give back any Khet Se delivery.
 
-/** Every partner account has a profile; created empty at registration. */
+/** Courier profile for an admin; created on first use. */
 export async function ensurePartnerForUser(userId: string | Types.ObjectId) {
   return DeliveryPartner.findOneAndUpdate({ user: userId }, { $setOnInsert: { user: userId } }, { upsert: true, new: true, setDefaultsOnInsert: true });
 }
 
 async function requirePartner(userId: string): Promise<DeliveryPartnerDocument> {
-  const partner = await DeliveryPartner.findOne({ user: userId });
-  if (!partner) throw ApiError.forbidden('This account is not a delivery partner');
-  return partner;
+  return ensurePartnerForUser(userId);
 }
 
 function profileView(p: DeliveryPartnerDocument) {
@@ -31,10 +34,6 @@ function profileView(p: DeliveryPartnerDocument) {
     id: String(p._id),
     vehicle: p.vehicle,
     base: p.baseLocation ? { lng, lat, label: p.baseLabel ?? '' } : null,
-    serviceRadiusKm: p.serviceRadiusKm,
-    isOnline: p.isOnline,
-    maxActiveJobs: p.maxActiveJobs,
-    ready: Boolean(p.baseLocation),
   };
 }
 
@@ -44,33 +43,24 @@ export async function getProfile(userId: string) {
 
 export interface ProfileInput {
   vehicle?: Vehicle;
-  base?: { lng: number; lat: number; label?: string };
-  serviceRadiusKm?: number;
-  isOnline?: boolean;
+  base?: { lng: number; lat: number; label?: string } | null;
 }
 
 export async function updateProfile(userId: string, input: ProfileInput) {
   const partner = await requirePartner(userId);
   if (input.vehicle) partner.vehicle = input.vehicle;
-  if (input.base) {
+  if (input.base === null) {
+    partner.baseLocation = undefined;
+    partner.baseLabel = undefined;
+  } else if (input.base) {
     partner.baseLocation = toPoint(input.base.lng, input.base.lat);
     partner.baseLabel = input.base.label;
-  }
-  if (input.serviceRadiusKm !== undefined) partner.serviceRadiusKm = Math.min(input.serviceRadiusKm, DELIVERY.maxServiceRadiusKm);
-  if (input.isOnline !== undefined) {
-    if (input.isOnline && !partner.baseLocation) throw ApiError.badRequest('Set your base location before going online', [{ field: 'base', message: 'Required' }]);
-    if (input.isOnline && !(await User.exists({ _id: userId, phone: { $type: 'string' } }))) {
-      throw ApiError.badRequest('Add your mobile number in account settings before going online. Farmers and customers need to reach you.', [
-        { field: 'phone', message: 'Required' },
-      ]);
-    }
-    partner.isOnline = input.isOnline;
   }
   await partner.save();
   return profileView(partner);
 }
 
-/** Start of today in India (orders and earnings are counted per Indian calendar day). */
+/** Start of today in India (orders and cash are counted per Indian calendar day). */
 function startOfIndianDay(now = new Date()) {
   const IST = 330 * 60_000;
   const d = new Date(now.getTime() + IST);
@@ -78,34 +68,37 @@ function startOfIndianDay(now = new Date()) {
   return new Date(d.getTime() - IST);
 }
 
+/** Khet Se deliveries are the ones a farmer handed over (mode "partner"). */
+const OURS = { mode: 'partner' } as const;
+
+/** Team-wide delivery numbers for the admin panel, plus this admin's own share. */
 export async function overview(userId: string) {
   const partner = await requirePartner(userId);
   const today = startOfIndianDay();
-  const weekAgo = new Date(today.getTime() - 6 * 86_400_000);
-  const [active, [todayStats], [weekStats], [cash]] = await Promise.all([
-    Delivery.countDocuments({ partner: partner._id, status: { $in: ['assigned', 'out_for_delivery'] } }),
+  const [open, active, mine, [todayStats], [cash], [myCash]] = await Promise.all([
+    Delivery.countDocuments({ ...OURS, status: 'requested' }),
+    Delivery.countDocuments({ ...OURS, status: { $in: ['assigned', 'out_for_delivery'] } }),
+    Delivery.countDocuments({ ...OURS, partner: partner._id, status: { $in: ['assigned', 'out_for_delivery'] } }),
     Delivery.aggregate([
-      { $match: { partner: partner._id, status: 'delivered', deliveredAt: { $gte: today } } },
-      { $group: { _id: null, jobs: { $sum: 1 }, earned: { $sum: '$payout' }, km: { $sum: '$distanceKm' } } },
+      { $match: { ...OURS, status: 'delivered', deliveredAt: { $gte: today } } },
+      { $group: { _id: null, jobs: { $sum: 1 }, km: { $sum: '$distanceKm' } } },
+    ]),
+    // Cash collected on COD deliveries today, to be counted in.
+    Delivery.aggregate([
+      { $match: { ...OURS, status: 'delivered', deliveredAt: { $gte: today }, codAmount: { $gt: 0 } } },
+      { $group: { _id: null, amount: { $sum: '$codAmount' } } },
     ]),
     Delivery.aggregate([
-      { $match: { partner: partner._id, status: 'delivered', deliveredAt: { $gte: weekAgo } } },
-      { $group: { _id: null, jobs: { $sum: 1 }, earned: { $sum: '$payout' } } },
-    ]),
-    // Cash collected on COD deliveries today, to be handed over.
-    Delivery.aggregate([
-      { $match: { partner: partner._id, status: 'delivered', deliveredAt: { $gte: today }, codAmount: { $gt: 0 } } },
+      { $match: { ...OURS, partner: partner._id, status: 'delivered', deliveredAt: { $gte: today }, codAmount: { $gt: 0 } } },
       { $group: { _id: null, amount: { $sum: '$codAmount' } } },
     ]),
   ]);
-  const open = partner.baseLocation && partner.isOnline ? (await availableJobs(userId, 1, 1)).meta.total : 0;
   return {
     profile: profileView(partner),
+    openJobs: open,
     activeJobs: active,
-    availableJobs: open,
-    today: { jobs: todayStats?.jobs ?? 0, earned: todayStats?.earned ?? 0, km: Math.round((todayStats?.km ?? 0) * 10) / 10 },
-    week: { jobs: weekStats?.jobs ?? 0, earned: weekStats?.earned ?? 0 },
-    cashInHand: cash?.amount ?? 0,
+    myActiveJobs: mine,
+    today: { jobs: todayStats?.jobs ?? 0, km: Math.round((todayStats?.km ?? 0) * 10) / 10, cash: cash?.amount ?? 0, myCash: myCash?.amount ?? 0 },
   };
 }
 
@@ -126,12 +119,12 @@ async function context(jobs: JobDoc[]) {
 function jobView(
   job: JobDoc,
   ctx: Awaited<ReturnType<typeof context>>,
-  opts: { full: boolean; pickupDistanceKm?: number; contacts?: boolean },
+  opts: { full: boolean; pickupDistanceKm?: number; contacts?: boolean; me?: Types.ObjectId },
 ) {
   // Phone numbers only while the job is in progress; not on the board, not in history.
   const contacts = opts.full && opts.contacts !== false;
   const j = job as unknown as {
-    _id: Types.ObjectId; order: Types.ObjectId; group: Types.ObjectId; farm: Types.ObjectId; status: DeliveryStatus;
+    _id: Types.ObjectId; order: Types.ObjectId; group: Types.ObjectId; farm: Types.ObjectId; status: DeliveryStatus; partner?: Types.ObjectId | null;
     distanceKm: number; payout?: number; codAmount?: number; scheduledFor: Date; requestedAt?: Date; assignedAt?: Date;
     outAt?: Date; deliveredAt?: Date; pickupLocation?: { coordinates: [number, number] }; dropLocation?: { coordinates: [number, number] };
   };
@@ -145,8 +138,10 @@ function jobView(
     id: String(j._id),
     status: j.status,
     orderNumber: order?.orderNumber ?? '',
-    payout: j.payout ?? 0,
     codAmount: j.codAmount ?? 0,
+    /** Who on the team has it, and whether that is the viewer. */
+    courierName: j.partner ? ((group as { courier?: { name?: string } } | undefined)?.courier?.name ?? null) : null,
+    mine: Boolean(j.partner && opts.me && String(j.partner) === String(opts.me)),
     tripKm: j.distanceKm,
     pickupDistanceKm: opts.pickupDistanceKm,
     scheduledFor: j.scheduledFor,
@@ -175,30 +170,28 @@ function jobView(
   };
 }
 
-/** Open jobs whose farm is within the partner's service radius, nearest pickup first. */
+/** Deliveries farmers handed to Khet Se and nobody has taken yet; nearest pickup first when a base is set. */
 export async function availableJobs(userId: string, page: number, limit: number) {
   const partner = await requirePartner(userId);
-  if (!partner.baseLocation) return { items: [], meta: pageMeta(page, limit, 0) };
-
-  const pipeline: PipelineStage[] = [
-    {
-      $geoNear: {
-        near: partner.baseLocation,
-        key: 'pickupLocation',
-        distanceField: 'pickupDistanceM',
-        maxDistance: partner.serviceRadiusKm * 1000,
-        spherical: true,
-        query: { status: 'requested' },
-      },
-    },
-    { $facet: { items: [{ $skip: skipFor(page, limit) }, { $limit: limit }], total: [{ $count: 'n' }] } },
-  ];
-  const [res] = await Delivery.aggregate<{ items: (JobDoc & { pickupDistanceM: number })[]; total: { n: number }[] }>(pipeline);
-  const ctx = await context(res!.items);
-  return {
-    items: res!.items.map((j) => jobView(j, ctx, { full: false, pickupDistanceKm: Math.round(j.pickupDistanceM / 100) / 10 })),
-    meta: pageMeta(page, limit, res!.total[0]?.n ?? 0),
-  };
+  if (partner.baseLocation) {
+    const pipeline: PipelineStage[] = [
+      { $geoNear: { near: partner.baseLocation, key: 'pickupLocation', distanceField: 'pickupDistanceM', spherical: true, query: { ...OURS, status: 'requested' } } },
+      { $facet: { items: [{ $skip: skipFor(page, limit) }, { $limit: limit }], total: [{ $count: 'n' }] } },
+    ];
+    const [res] = await Delivery.aggregate<{ items: (JobDoc & { pickupDistanceM: number })[]; total: { n: number }[] }>(pipeline);
+    const ctx = await context(res!.items);
+    return {
+      items: res!.items.map((j) => jobView(j, ctx, { full: true, pickupDistanceKm: Math.round(j.pickupDistanceM / 100) / 10, me: partner._id })),
+      meta: pageMeta(page, limit, res!.total[0]?.n ?? 0),
+    };
+  }
+  const filter = { ...OURS, status: 'requested' };
+  const [jobs, total] = await Promise.all([
+    Delivery.find(filter).sort({ scheduledFor: 1, requestedAt: 1 }).skip(skipFor(page, limit)).limit(limit),
+    Delivery.countDocuments(filter),
+  ]);
+  const ctx = await context(jobs);
+  return { items: jobs.map((j) => jobView(j, ctx, { full: true, me: partner._id })), meta: pageMeta(page, limit, total) };
 }
 
 const VIEWS: Record<'active' | 'completed', DeliveryStatus[]> = {
@@ -206,9 +199,10 @@ const VIEWS: Record<'active' | 'completed', DeliveryStatus[]> = {
   completed: ['delivered', 'cancelled'],
 };
 
-export async function myJobs(userId: string, view: 'active' | 'completed', page: number, limit: number) {
+/** In progress or finished Khet Se deliveries, for the whole team (or only the viewer's). */
+export async function myJobs(userId: string, view: 'active' | 'completed', page: number, limit: number, onlyMine = false) {
   const partner = await requirePartner(userId);
-  const filter = { partner: partner._id, status: { $in: VIEWS[view] } };
+  const filter = { ...OURS, status: { $in: VIEWS[view] }, ...(onlyMine ? { partner: partner._id } : view === 'completed' ? { partner: { $ne: null } } : {}) };
   const [jobs, total] = await Promise.all([
     Delivery.find(filter)
       .sort(view === 'active' ? { assignedAt: 1 } : { updatedAt: -1 })
@@ -217,39 +211,33 @@ export async function myJobs(userId: string, view: 'active' | 'completed', page:
     Delivery.countDocuments(filter),
   ]);
   const ctx = await context(jobs);
-  return { items: jobs.map((j) => jobView(j, ctx, { full: true, contacts: view === 'active' })), meta: pageMeta(page, limit, total) };
+  return { items: jobs.map((j) => jobView(j, ctx, { full: true, contacts: view === 'active', me: partner._id })), meta: pageMeta(page, limit, total) };
 }
 
-async function jobFor(partner: DeliveryPartnerDocument, jobId: string) {
-  const job = await Delivery.findOne({ _id: jobId, partner: partner._id });
+async function jobFor(jobId: string) {
+  const job = await Delivery.findOne({ _id: jobId, ...OURS });
   if (!job) throw ApiError.notFound('Delivery not found');
   return job;
 }
 
-async function oneJob(job: DeliveryDocument) {
-  return jobView(job, await context([job]), { full: true });
+async function oneJob(job: DeliveryDocument, me?: Types.ObjectId) {
+  return jobView(job, await context([job]), { full: true, me });
 }
 
-// ─── Partner actions ────────────────────────────────────────────────────────
+// ─── Admin (courier) actions ────────────────────────────────────────────────
 
-/** First partner to accept gets the job; the claim is a single atomic update. */
+/** Takes an open delivery; the claim is a single atomic update, so two admins can't both take it. */
 export async function acceptJob(userId: string, jobId: string) {
   const partner = await requirePartner(userId);
-  if (!partner.isOnline) throw ApiError.conflict('Go online to accept deliveries');
-  const active = await Delivery.countDocuments({ partner: partner._id, status: { $in: ['assigned', 'out_for_delivery'] } });
-  if (active >= partner.maxActiveJobs) {
-    throw ApiError.conflict(`You already have ${active} deliveries in progress. Finish one before accepting another.`);
-  }
-
   const job = await Delivery.findOneAndUpdate(
-    { _id: jobId, status: 'requested', partner: null },
+    { _id: jobId, ...OURS, status: 'requested', partner: null },
     { $set: { status: 'assigned', partner: partner._id, assignedAt: new Date() } },
     { new: true },
   );
-  if (!job) throw ApiError.conflict('Another partner has already taken this delivery, or it was cancelled');
+  if (!job) throw ApiError.conflict('Someone on the team has already taken this delivery, or it was cancelled');
 
   const user = await User.findById(userId, 'name phone');
-  const courier = { partner: partner._id, name: user?.name ?? 'Delivery partner', phone: user?.phone, vehicle: partner.vehicle };
+  const courier = { partner: partner._id, name: user?.name ?? 'Khet Se', phone: user?.phone, vehicle: partner.vehicle };
   const updated = await Order.updateOne(
     { _id: job.order, groups: { $elemMatch: { _id: job.group, status: { $in: ['accepted', 'packed'] } } } },
     { $set: { 'groups.$.courier': courier } },
@@ -259,37 +247,35 @@ export async function acceptJob(userId: string, jobId: string) {
     await Delivery.updateOne({ _id: job._id }, { $set: { status: 'cancelled' } });
     throw ApiError.conflict('This order was cancelled by the farmer');
   }
-  logger.info(`Delivery ${job._id} accepted by partner ${partner._id}`);
-  return oneJob(job);
+  logger.info(`Delivery ${job._id} taken by admin ${userId}`);
+  return oneJob(job, partner._id);
 }
 
-/** Hands an accepted job back to the board, before pickup. */
-export async function releaseJob(userId: string, jobId: string) {
-  const partner = await requirePartner(userId);
+/** Puts a taken delivery back in the open list, before pickup. Any admin can do this. */
+export async function releaseJob(_userId: string, jobId: string) {
   const job = await Delivery.findOneAndUpdate(
-    { _id: jobId, partner: partner._id, status: 'assigned' },
+    { _id: jobId, ...OURS, status: 'assigned' },
     { $set: { status: 'requested', partner: null }, $unset: { assignedAt: 1 } },
     { new: true },
   );
-  if (!job) throw ApiError.conflict('Only deliveries you have not picked up yet can be given back');
+  if (!job) throw ApiError.conflict('Only deliveries that have not been picked up can be put back');
   await Order.updateOne({ _id: job.order, 'groups._id': job.group }, { $unset: { 'groups.$.courier': 1 } });
   return { released: true };
 }
 
 export async function pickUp(userId: string, jobId: string) {
-  const partner = await requirePartner(userId);
-  const job = await jobFor(partner, jobId);
-  if (job.status !== 'assigned') throw ApiError.conflict('This delivery is not waiting for pickup');
-  await transitionGroup(String(job.order), String(job.group), 'out_for_delivery', { actor: 'delivery', partnerId: partner._id });
-  return oneJob((await Delivery.findById(job._id))!);
+  const job = await jobFor(jobId);
+  if (job.status !== 'assigned' || !job.partner) throw ApiError.conflict('Take this delivery before picking it up');
+  // Team work: whoever is at the farm can pick it up for the admin who took it.
+  await transitionGroup(String(job.order), String(job.group), 'out_for_delivery', { actor: 'delivery', partnerId: job.partner });
+  return oneJob((await Delivery.findById(job._id))!, (await requirePartner(userId))._id);
 }
 
 export async function deliver(userId: string, jobId: string, code: string) {
-  const partner = await requirePartner(userId);
-  const job = await jobFor(partner, jobId);
-  if (job.status !== 'out_for_delivery') throw ApiError.conflict('Pick up this delivery before marking it delivered');
-  await transitionGroup(String(job.order), String(job.group), 'delivered', { actor: 'delivery', partnerId: partner._id, code });
-  return oneJob((await Delivery.findById(job._id))!);
+  const job = await jobFor(jobId);
+  if (job.status !== 'out_for_delivery' || !job.partner) throw ApiError.conflict('Pick up this delivery before marking it delivered');
+  await transitionGroup(String(job.order), String(job.group), 'delivered', { actor: 'delivery', partnerId: job.partner, code });
+  return oneJob((await Delivery.findById(job._id))!, (await requirePartner(userId))._id);
 }
 
 // ─── Farmer actions ─────────────────────────────────────────────────────────
@@ -302,11 +288,11 @@ async function farmerGroup(userId: string, orderId: string, groupId: string) {
   return { farmer, order, group };
 }
 
-/** The farmer asks Khet Se for a delivery partner instead of delivering themself. */
+/** The farmer asks Khet Se to deliver instead of delivering themself. */
 export async function requestPartner(userId: string, orderId: string, groupId: string) {
   const { farmer, order, group } = await farmerGroup(userId, orderId, groupId);
-  if (!['accepted', 'packed'].includes(group.status)) throw ApiError.conflict('Accept the order before requesting a delivery partner');
-  if (group.deliveryMode === 'partner') throw ApiError.conflict('A delivery partner has already been requested');
+  if (!['accepted', 'packed'].includes(group.status)) throw ApiError.conflict('Accept the order before asking Khet Se to deliver it');
+  if (group.deliveryMode === 'partner') throw ApiError.conflict('Khet Se delivery has already been requested');
 
   const farm = await Farm.findById(group.farm, 'location');
   if (!farm) throw ApiError.notFound('Farm not found');
@@ -321,13 +307,12 @@ export async function requestPartner(userId: string, orderId: string, groupId: s
         requestedAt: new Date(),
         pickupLocation: farm.location,
         dropLocation: order.address.location,
-        payout: partnerPayout(group.distanceKm),
         codAmount: order.paymentMethod === 'cod' && !group.paymentCollected ? group.total : 0,
       },
     },
     { new: true },
   );
-  if (!job) throw ApiError.conflict('This delivery can no longer be handed to a partner');
+  if (!job) throw ApiError.conflict('This delivery can no longer be handed to Khet Se');
 
   const updated = await Order.findOneAndUpdate(
     { _id: order._id, groups: { $elemMatch: { _id: group._id, status: { $in: ['accepted', 'packed'] } } } },
@@ -338,18 +323,19 @@ export async function requestPartner(userId: string, orderId: string, groupId: s
     await Delivery.updateOne({ _id: job._id }, { $set: { status: 'cancelled' } });
     throw ApiError.conflict('This order was cancelled');
   }
-  logger.info(`Order ${order.orderNumber}: farmer requested a delivery partner (₹${job.payout} payout)`);
+  logger.info(`Order ${order.orderNumber}: farmer asked Khet Se to deliver`);
+  deliveryRequested(updated as OrderDocument, String(group._id));
   return forFarmer(updated as OrderDocument, String(farmer._id));
 }
 
-/** Withdraws the request while no partner has accepted it; the farmer delivers it again. */
+/** Withdraws the request while nobody at Khet Se has taken it; the farmer delivers it again. */
 export async function cancelPartnerRequest(userId: string, orderId: string, groupId: string) {
   const { farmer, order, group } = await farmerGroup(userId, orderId, groupId);
   const job = await Delivery.findOneAndUpdate(
     { order: order._id, group: group._id, status: 'requested', partner: null },
     { $set: { mode: 'self', status: 'scheduled' }, $unset: { requestedAt: 1, payout: 1, codAmount: 1 } },
   );
-  if (!job) throw ApiError.conflict('A partner has already accepted this delivery. Call them to change plans.');
+  if (!job) throw ApiError.conflict('Khet Se has already taken this delivery. Call us to change plans.');
   const updated = await Order.findOneAndUpdate(
     { _id: order._id, 'groups._id': group._id },
     { $set: { 'groups.$.deliveryMode': 'self' } },

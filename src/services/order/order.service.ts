@@ -310,12 +310,12 @@ export async function transitionGroup(orderId: string, groupId: string, to: Grou
   if (opts.actor === 'delivery' && (!opts.partnerId || String(group.courier?.partner) !== String(opts.partnerId))) {
     throw ApiError.notFound('Delivery not found');
   }
-  // Once a partner has been requested, the handover is theirs: the farmer can't also deliver it.
+  // Once Khet Se has been asked to deliver, the handover is ours: the farmer can't also deliver it.
   if (opts.actor === 'farmer' && group.deliveryMode === 'partner' && (to === 'out_for_delivery' || to === 'delivered')) {
     throw ApiError.conflict(
       group.courier
-        ? `${group.courier.name} (delivery partner) is handling this delivery`
-        : 'You asked for a delivery partner. Cancel that request to deliver it yourself.',
+        ? `${group.courier.name} (Khet Se) is handling this delivery`
+        : 'You asked Khet Se to deliver this. Cancel that request to deliver it yourself.',
     );
   }
 

@@ -17,8 +17,8 @@ export const registerSchema = z.object({
     phone: mobile,
     email: email.optional().or(z.literal('').transform(() => undefined)),
     password,
-    // Admins are never self-registered.
-    role: z.enum(['customer', 'farmer', 'delivery']).default('customer'),
+    // Admins are never self-registered (and admins do the deliveries).
+    role: z.enum(['customer', 'farmer']).default('customer'),
   }),
 });
 
@@ -85,7 +85,7 @@ export const resetPasswordSchema = z.object({
 
 export const googleStartSchema = z.object({
   query: z.object({
-    role: z.enum(['customer', 'farmer', 'delivery']).default('customer'),
+    role: z.enum(['customer', 'farmer']).default('customer'),
     next: z.string().max(200).optional(),
   }),
 });

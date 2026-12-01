@@ -4,7 +4,6 @@ import { User, type UserDocument } from '../models/User';
 import { ApiError } from '../utils/ApiError';
 import { logger } from '../utils/logger';
 import { ensureFarmerForUser } from './farmer.service';
-import { ensurePartnerForUser } from './delivery.service';
 import { startSession, type IssuedTokens, type SessionMeta } from './session.service';
 
 /**
@@ -24,7 +23,7 @@ const ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
 export const OAUTH_COOKIE = 'khetse_oauth';
 export const OAUTH_TTL_MS = 10 * 60_000;
 
-export type GoogleRole = 'customer' | 'farmer' | 'delivery';
+export type GoogleRole = 'customer' | 'farmer';
 
 interface OAuthState {
   state: string;
@@ -47,7 +46,6 @@ export function safeNext(next: unknown): string | undefined {
 
 export function homeForRole(role: string) {
   if (role === 'farmer') return '/farmer';
-  if (role === 'delivery') return '/delivery';
   if (role === 'admin') return '/admin';
   return '/';
 }
@@ -139,7 +137,6 @@ async function findOrCreateUser(profile: GoogleProfile, role: GoogleRole): Promi
   try {
     const user = await User.create({ name, email: profile.email, googleId: profile.sub, role });
     if (role === 'farmer') await ensureFarmerForUser(user._id);
-    if (role === 'delivery') await ensurePartnerForUser(user._id);
     return { user, created: true };
   } catch (err) {
     // Two callbacks for the same new account raced: use the one that won.

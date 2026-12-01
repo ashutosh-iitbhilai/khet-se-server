@@ -53,14 +53,8 @@ const CUSTOMERS = [
   { key: 'karan', name: 'Karan Joshi', phone: '9000000209', area: 'Kutelabhata, near IIT Bhilai', line1: 'House 7, Kutelabhata', pincode: '490020', lng: 81.3183, lat: 21.2446 },
 ];
 
-// Delivery partners based around the city.
-const PARTNERS = [
-  { key: 'ravi', name: 'Ravi Yadav', phone: '9000000301', vehicle: 'bike', label: 'Pandri, Raipur', lng: 81.6448, lat: 21.2563 },
-  { key: 'salim', name: 'Salim Khan', phone: '9000000302', vehicle: 'scooter', label: 'Telibandha, Raipur', lng: 81.667, lat: 21.2378 },
-  { key: 'deepak', name: 'Deepak Sahu', phone: '9000000303', vehicle: 'bike', label: 'Tatibandh, Raipur', lng: 81.587, lat: 21.256 },
-  { key: 'kavita', name: 'Kavita Nishad', phone: '9000000304', vehicle: 'scooter', label: 'Mowa, Raipur', lng: 81.6563, lat: 21.2766 },
-  { key: 'imran', name: 'Imran Qureshi', phone: '9000000305', vehicle: 'bike', label: 'Supela, Bhilai', lng: 81.3600, lat: 21.2100 },
-] as const;
+// Where the demo admin (who does Khet Se's deliveries) starts from.
+const COURIER_BASE = { label: 'Pandri, Raipur', lng: 81.6448, lat: 21.2563 } as const;
 
 /**
  * Where each order ends up. Past orders are spread over the last few weeks. `partner` routes
@@ -95,7 +89,7 @@ const rand = () => ((seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31) / 2 ** 31
 const pick = <T>(xs: T[], n: number) => [...xs].sort(() => rand() - 0.5).slice(0, n);
 
 async function demoCustomerIds() {
-  const users = await User.find({ email: new RegExp(`@${DOMAIN.replace(/\./g, '\\.')}$`), role: { $in: ['customer', 'delivery', 'admin'] } }, '_id');
+  const users = await User.find({ email: new RegExp(`@${DOMAIN.replace(/\./g, '\\.')}$`), role: { $in: ['customer', 'admin'] } }, '_id');
   return users.map((u) => u._id);
 }
 
@@ -175,20 +169,11 @@ async function seedActivity() {
     { upsert: true, new: true, setDefaultsOnInsert: true },
   );
 
-  const partnerUsers: string[] = [];
-  for (const p of PARTNERS) {
-    const user = await User.findOneAndUpdate(
-      { email: `${p.key}@${DOMAIN}` },
-      { $set: { name: p.name, phone: p.phone, role: 'delivery', status: 'active', passwordHash } },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
-    );
-    await ensurePartnerForUser(user._id);
-    await DeliveryPartner.updateOne(
-      { user: user._id },
-      { $set: { vehicle: p.vehicle, baseLocation: toPoint(p.lng, p.lat), baseLabel: p.label, serviceRadiusKm: 25, isOnline: true, maxActiveJobs: 5 } },
-    );
-    partnerUsers.push(String(user._id));
-  }
+  // Admins do the deliveries: the demo admin takes every demo delivery job.
+  const demoAdmin = (await User.findOne({ email: `admin@${DOMAIN}` }, '_id'))!;
+  await ensurePartnerForUser(demoAdmin._id);
+  await DeliveryPartner.updateOne({ user: demoAdmin._id }, { $set: { vehicle: 'scooter', baseLocation: toPoint(COURIER_BASE.lng, COURIER_BASE.lat), baseLabel: COURIER_BASE.label } });
+  const partnerUsers: string[] = [String(demoAdmin._id)];
   let nextPartner = 0;
   const farmerUser = new Map<string, string>();
   const farmerUserOf = async (farmerId: unknown) => {
@@ -291,7 +276,7 @@ async function seedActivity() {
   logger.info(drift.length ? `⚠ Reserved stock drift on ${drift.length} listings` : 'Reserved stock matches open orders');
   if (process.env.DEMO_PASSWORD) {
     logger.info(`Demo customers log in as <name>@${DOMAIN} (${CUSTOMERS.map((c) => c.key).join(', ')}) with DEMO_PASSWORD`);
-    logger.info(`Demo delivery partners: ${PARTNERS.map((p) => `${p.key}@${DOMAIN}`).join(', ')}`);
+    logger.info(`Demo deliveries are taken by the demo admin (admin@${DOMAIN})`);
     logger.info(`Demo admin: mobile 9000000001 (admin@${DOMAIN}), console at /admin`);
   }
 }

@@ -23,8 +23,8 @@ export async function available(req: Request, res: Response) {
 }
 
 export async function mine(req: Request, res: Response) {
-  const { view, page, limit } = req.query as unknown as Paged & { view: 'active' | 'completed' };
-  const { items, meta } = await delivery.myJobs(uid(req), view, page, limit);
+  const { view, page, limit, mine } = req.query as unknown as Paged & { view: 'active' | 'completed'; mine?: 'true' | 'false' };
+  const { items, meta } = await delivery.myJobs(uid(req), view, page, limit, mine === 'true');
   res.json({ success: true, data: items, meta });
 }
 

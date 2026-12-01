@@ -188,35 +188,32 @@ describe('journey: farmer handles the order and books a delivery partner', () =>
   });
 });
 
-describe('journey: delivery partner signs up and completes the delivery', () => {
-  it('sets up, goes online, takes the nearby job, picks up and hands over with the code', async () => {
-    const reg = ok(await http().post('/api/auth/register').send({ name: 'Ravi Kumar', email: 'ravi@journey.test', phone: '9812300003', password: 'cycle2026', role: 'delivery' }), 201);
-    const token = reg.body.data.token as string;
+describe('journey: Khet Se (an admin) delivers it', () => {
+  it('sees the request, takes it, picks up and hands over with the code', async () => {
+    // Admins do the deliveries; there is no delivery account type any more.
+    expect((await http().post('/api/auth/register').send({ name: 'Ravi Kumar', phone: '9812300003', password: 'cycle2026', role: 'delivery' })).status).toBe(400);
+    const bcrypt = (await import('bcryptjs')).default;
+    const { User } = await import('../src/models/User');
+    await User.create({ name: 'Ravi Kumar', phone: '9812300003', role: 'admin', status: 'active', passwordHash: await bcrypt.hash('cycle2026', 10) });
+    const token = ok(await http().post('/api/auth/login').send({ identifier: '9812300003', password: 'cycle2026' })).body.data.token as string;
 
-    // Can't go online until the work area is set (the mobile number came with signup).
-    expect((await http().put('/api/delivery/profile').set(auth(token)).send({ isOnline: true })).status).toBe(400);
-    ok(await http().put('/api/delivery/profile').set(auth(token)).send({ vehicle: 'scooter', base: { ...RAIPUR, label: 'Pandri' }, serviceRadiusKm: 10 }));
-    ok(await http().put('/api/delivery/profile').set(auth(token)).send({ isOnline: true }));
-
+    ok(await http().put('/api/delivery/profile').set(auth(token)).send({ vehicle: 'scooter', base: { ...RAIPUR, label: 'Pandri' } }));
     const overview = ok(await http().get('/api/delivery/overview').set(auth(token)));
-    expect(overview.body.data).toMatchObject({ availableJobs: 1, activeJobs: 0, today: { jobs: 0, earned: 0 } });
+    expect(overview.body.data).toMatchObject({ openJobs: 1, activeJobs: 0, today: { jobs: 0, cash: 0 } });
 
-    // The board shows pay, distance and areas — no phone numbers until accepted.
     const board = ok(await http().get('/api/delivery/jobs/available').set(auth(token)));
     const job = board.body.data[0];
-    expect(job).toMatchObject({ pickup: { farmName: 'Meena Organic Bagicha' }, codAmount: expect.any(Number) });
+    expect(job).toMatchObject({ pickup: { farmName: 'Meena Organic Bagicha', farmerPhone: '9812300001' }, codAmount: expect.any(Number), courierName: null });
     expect(job.drop.area).toContain('Shankar Nagar');
-    expect(job.drop.phone).toBeUndefined();
 
     const accepted = ok(await http().post(`/api/delivery/jobs/${job.id}/accept`).set(auth(token)));
+    expect(accepted.body.data.job).toMatchObject({ mine: true, courierName: 'Ravi Kumar' });
     expect(accepted.body.data.job.drop).toMatchObject({ name: 'Anita Rao', phone: '9812300002', line1: 'Flat 4B, Green Residency' });
-    expect(accepted.body.data.job.pickup).toMatchObject({ farmerName: 'Meena Patel', farmerPhone: '9812300001' });
     expect(accepted.body.data.job.items).toEqual([{ name: 'Spinach', quantity: 3, unit: 'bunch' }]);
 
-    // The customer sees who is coming; the partner still can't open the order itself.
+    // The customer sees who is coming.
     const customerView = ok(await http().get(`/api/orders/${story.customer!.orderId}`).set(auth(story.customer!.token)));
     expect(customerView.body.data.order.groups[0].courier).toMatchObject({ name: 'Ravi Kumar', phone: '9812300003', vehicle: 'scooter' });
-    expect((await http().get(`/api/orders/${story.customer!.orderId}`).set(auth(token))).status).toBe(404);
 
     ok(await http().post(`/api/delivery/jobs/${job.id}/pickup`).set(auth(token)));
     const tracking = ok(await http().get(`/api/orders/${story.customer!.orderId}`).set(auth(story.customer!.token)));
@@ -229,9 +226,7 @@ describe('journey: delivery partner signs up and completes the delivery', () => 
     ok(await http().post(`/api/delivery/jobs/${job.id}/deliver`).set(auth(token)).send({ code: story.customer!.code }));
 
     const after = ok(await http().get('/api/delivery/overview').set(auth(token)));
-    expect(after.body.data.today.jobs).toBe(1);
-    expect(after.body.data.today.earned).toBe(job.payout);
-    expect(after.body.data.cashInHand).toBe(job.codAmount);
+    expect(after.body.data.today).toMatchObject({ jobs: 1, cash: job.codAmount, myCash: job.codAmount });
     story.partner = { token, jobId: job.id };
   });
 });
@@ -262,7 +257,6 @@ describe('journey: everyone sees the finished order', () => {
     expect((await http().get('/api/delivery/jobs/available').set(auth(customer!.token))).status).toBe(403);
     expect((await http().get('/api/delivery/jobs/available').set(auth(farmer!.token))).status).toBe(403);
     expect((await http().get('/api/orders/farmer?view=incoming').set(auth(partner!.token))).status).toBe(403);
-    expect((await http().get('/api/addresses').set(auth(partner!.token))).status).toBe(403);
     expect((await http().post('/api/inventory').set(auth(customer!.token)).send({})).status).toBe(403);
     // A browser session (cookies) works across the whole journey too.
     const browser = request.agent(app);

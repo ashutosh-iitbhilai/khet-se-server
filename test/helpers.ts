@@ -35,12 +35,12 @@ let phoneSeq = 0;
 /** A unique, valid Indian mobile number for this test run. */
 export const uniquePhone = () => `9${String(process.pid % 100_000).padStart(5, '0')}${String(phoneSeq++).padStart(4, '0')}`;
 
-export async function registerUser(role: 'customer' | 'farmer' | 'delivery', overrides: Record<string, unknown> = {}) {
+export async function registerUser(role: 'customer' | 'farmer', overrides: Record<string, unknown> = {}) {
   const email = `${role}-${uniq()}@test.khetse`;
   const phone = (overrides.phone as string) || uniquePhone();
   const res = await http()
     .post('/api/auth/register')
-    .send({ name: role === 'farmer' ? 'Test Farmer' : role === 'delivery' ? 'Test Rider' : 'Test Customer', email, password: 'pass1234', role, ...overrides, phone });
+    .send({ name: role === 'farmer' ? 'Test Farmer' : 'Test Customer', email, password: 'pass1234', role, ...overrides, phone });
   if (res.status !== 201) throw new Error(`register failed: ${res.status} ${JSON.stringify(res.body)}`);
   return { token: res.body.data.token as string, user: res.body.data.user, email, phone };
 }
@@ -137,13 +137,13 @@ export const eastKm = (km: number) => RAIPUR.lng + km / 103.9;
 export const northKm = (km: number) => RAIPUR.lat + km / 110.6;
 
 /** An admin account, logged in. */
-export async function createAdmin() {
+export async function createAdmin(name = 'Ops Admin') {
   const bcrypt = (await import('bcryptjs')).default;
   const { User } = await import('../src/models/User');
   const phone = uniquePhone();
-  await User.create({ name: 'Ops Admin', phone, role: 'admin', status: 'active', passwordHash: await bcrypt.hash('admin-pass-123', 10) });
+  await User.create({ name, phone, role: 'admin', status: 'active', passwordHash: await bcrypt.hash('admin-pass-123', 10) });
   const res = await http().post('/api/auth/login').send({ identifier: phone, password: 'admin-pass-123' });
-  return { token: res.body.data.token as string, id: res.body.data.user.id as string };
+  return { token: res.body.data.token as string, id: res.body.data.user.id as string, phone };
 }
 
 /** A photo URL on an allowed image host (farms need at least one photo to apply). */

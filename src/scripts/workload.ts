@@ -1,5 +1,5 @@
 /**
- * Workload model for one-city launch (Raipur): customers, farmers and delivery partners
+ * Workload model for one-city launch (Raipur): customers, farmers and admin couriers
  * using the real API at the same time. See docs/WORKLOAD_MODEL.md for the numbers behind it.
  *
  *   npm run workload -- setup                 # create load-test accounts, farms, listings; log everyone in
@@ -137,7 +137,8 @@ function summarize(samples: Sample[], seconds: number) {
 // ─── HTTP client per simulated person ────────────────────────────────────────
 
 interface Account {
-  role: 'customer' | 'farmer' | 'delivery';
+  /** 'courier' accounts are admins who do deliveries (the API role is admin). */
+  role: 'customer' | 'farmer' | 'courier';
   email: string;
   ip: string;
   token?: string;
@@ -689,22 +690,22 @@ async function setup() {
     customerUsers.map((u, i) => ({ user: u._id, label: 'home', name: u.name, phone: u.phone, line1: `House ${i + 1}, Load Colony`, city: 'Raipur', pincode: '492001', location: toPoint(homes[i]!.lng, homes[i]!.lat), isDefault: true })),
   );
   const partnerUsers = await m.User.insertMany(
-    Array.from({ length: P.partners }, (_, i) => ({ name: `Load Rider ${i + 1}`, email: `rider${i + 1}@${DOMAIN}`, phone: String(7100000000 + i), role: 'delivery', passwordHash })),
+    Array.from({ length: P.partners }, (_, i) => ({ name: `Load Courier ${i + 1}`, email: `rider${i + 1}@${DOMAIN}`, phone: String(7100000000 + i), role: 'admin', passwordHash })),
   );
   await m.DeliveryPartner.insertMany(
     partnerUsers.map((u) => {
       const base = randomPoint(10);
-      return { user: u._id, vehicle: pick(['bike', 'scooter', 'bicycle']), baseLocation: toPoint(base.lng, base.lat), baseLabel: 'Load base', serviceRadiusKm: 12, isOnline: true, maxActiveJobs: 3 };
+      return { user: u._id, vehicle: pick(['bike', 'scooter', 'bicycle']), baseLocation: toPoint(base.lng, base.lat), baseLabel: 'Load base' };
     }),
   );
-  console.log(`Created ${P.farmers} farmers (${listings.length} listings), ${P.customers} customers, ${P.partners} delivery partners.`);
+  console.log(`Created ${P.farmers} farmers (${listings.length} listings), ${P.customers} customers, ${P.partners} admin couriers.`);
 
   // Log everyone in through the API (bcrypt cost 12, so do it in parallel batches).
   const ip = (n: number) => `10.${(n >> 16) & 255}.${(n >> 8) & 255}.${n & 255}`;
   const accounts: Account[] = [
     ...customerUsers.map((u, i) => ({ role: 'customer' as const, email: u.email, ip: ip(100_000 + i), addressId: String(addresses[i]!._id), home: homes[i] })),
     ...farmerUsers.map((u, i) => ({ role: 'farmer' as const, email: u.email, ip: ip(200_000 + i) })),
-    ...partnerUsers.map((u, i) => ({ role: 'delivery' as const, email: u.email, ip: ip(300_000 + i) })),
+    ...partnerUsers.map((u, i) => ({ role: 'courier' as const, email: u.email, ip: ip(300_000 + i) })),
   ];
   const metrics = new Metrics();
   let done = 0;
@@ -720,7 +721,7 @@ async function setup() {
   fs.mkdirSync(DIR, { recursive: true });
   fs.writeFileSync(
     SESSIONS_FILE,
-    JSON.stringify({ customers: accounts.filter((a) => a.role === 'customer'), farmers: accounts.filter((a) => a.role === 'farmer'), partners: accounts.filter((a) => a.role === 'delivery') }, null, 1),
+    JSON.stringify({ customers: accounts.filter((a) => a.role === 'customer'), farmers: accounts.filter((a) => a.role === 'farmer'), partners: accounts.filter((a) => a.role === 'courier') }, null, 1),
   );
   console.log(`Logged in ${done} accounts (login p50 ${loginMs.p50} ms, p95 ${loginMs.p95} ms). Sessions saved to ${path.relative(process.cwd(), SESSIONS_FILE)}.`);
 }

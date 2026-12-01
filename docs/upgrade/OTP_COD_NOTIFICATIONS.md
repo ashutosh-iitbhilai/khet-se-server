@@ -99,7 +99,7 @@ workflow engine ──onTransition hook (same txn)───┤
 **Frontend:**
 - A bell with the unread count in the shop header and every dashboard top bar.
 - A "Notifications" item in the dashboard sidebars and a tab in the customer account.
-- Pages: `/account/notifications`, `/farmer/notifications`, `/admin/notifications` and `/delivery/notifications`. Each page lists notifications newest first, can show unread only, has "Mark all as read", and opens the linked page when a notification is clicked.
+- Pages: `/account/notifications`, `/farmer/notifications` and `/admin/notifications`. Each page lists notifications newest first, can show unread only, has "Mark all as read", and opens the linked page when a notification is clicked.
 - Any order, admin or verification action refreshes the bell.
 
 ## 4. Setting up SMS (production)
@@ -118,6 +118,5 @@ An event without a template sends no SMS; it still appears in the in-app inbox.
 
 ## 5. Limitations
 
-- Admins and delivery partners receive no messages yet; their pages exist for when they do.
+- Admins receive "Delivery needed" messages when a farmer asks Khet Se to deliver (see ADMIN_DELIVERIES.md).
 - Users cannot turn SMS off yet.
-- The **Delivery → Admin account merge** you chose is not done yet. Delivery accounts still exist and can still be created with password sign-up; OTP sign-up offers only customer or farmer.

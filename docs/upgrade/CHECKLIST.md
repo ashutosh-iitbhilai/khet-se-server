@@ -50,7 +50,7 @@ Baseline: server `5582243`, client `ead15a4`, 138/138 backend tests.
 - [x] Bell with unread count in the shop and every dashboard; notifications page per role
 - [x] Tests: 12 new server tests; client query-area test
 - [ ] MSG91 DLT templates registered and tested with a real phone (needs the account)
-- [ ] Merge the Delivery account into Admin (asked; not started)
+- [x] Delivery account merged into Admin: admins do deliveries as a team (docs/upgrade/ADMIN_DELIVERIES.md); old delivery accounts migrated to customers
 - [ ] Per-user notification preferences (mute SMS): later
 
 ## Phase 3: Geo-quality engine
@@ -60,7 +60,8 @@ Baseline: server `5582243`, client `ead15a4`, 138/138 backend tests.
 - [ ] Tests: geo-quality cases from §13
 
 ## Phase 4: Admin and inspector
-- [ ] `inspector` role and permissions · queues · assignment · physical inspection requests
+- [ ] Admin permission levels (decided: no separate inspector or delivery account; admins inspect and deliver)
+- [ ] (was) `inspector` role and permissions · queues · assignment · physical inspection requests
 
 ## Phase 5: Frontend state and UX
 - [ ] `useMutation` and targeted invalidation · dashboards with a next action · Playwright end-to-end tests

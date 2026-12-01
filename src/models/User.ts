@@ -1,7 +1,11 @@
 import { Schema, model, type HydratedDocument, type Model } from 'mongoose';
 import bcrypt from 'bcryptjs';
 
-export const USER_ROLES = ['customer', 'farmer', 'delivery', 'admin'] as const;
+/**
+ * Admins also do the deliveries; there is no separate delivery account
+ * (former delivery accounts were turned into customer accounts, see scripts/migrate-workflows).
+ */
+export const USER_ROLES = ['customer', 'farmer', 'admin'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 export const USER_STATUSES = ['active', 'suspended'] as const;

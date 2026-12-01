@@ -11,9 +11,9 @@ import {
   updatePartnerProfileSchema,
 } from '../validators/delivery.validator';
 
-const partnerOnly = [authenticate, authorize('delivery')];
+const partnerOnly = [authenticate, authorize('admin')];
 
-/** Delivery partners: profile, job board, and their own deliveries. */
+/** Admins do Khet Se's deliveries: courier profile, open deliveries, and the team's deliveries. */
 export default Router()
   .get('/profile', ...partnerOnly, asyncHandler(ctrl.profile))
   .put('/profile', ...partnerOnly, validate(updatePartnerProfileSchema), asyncHandler(ctrl.updateProfile))
