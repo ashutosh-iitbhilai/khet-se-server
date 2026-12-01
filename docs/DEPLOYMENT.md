@@ -55,7 +55,7 @@ If the apps must live on unrelated domains (e.g. `*.vercel.app` + `*.onrender.co
 | `FARMER_ACCEPT_HOURS` | `24`: unaccepted orders are cancelled and their stock released after this. |
 | `HOST` | `127.0.0.1` when the web server proxies the API (only the website's port is then reachable); default `0.0.0.0` |
 | `WEB_URL` / `API_PUBLIC_URL` | `https://khetse.in` / `https://api.khetse.in`: used in reset emails and the Google redirect URI |
-| `EMAIL_PROVIDER` / `EMAIL_API_KEY` / `EMAIL_FROM` | `resend` or `brevo`, its API key, and a From address on a domain verified with that provider. With `log`, password-reset emails are **not sent** in production. |
+| `EMAIL_PROVIDER` / `EMAIL_API_KEY` / `EMAIL_FROM` | `resend` or `brevo`, its API key, and a From address on a domain verified with that provider. Sends login codes, password-reset codes and reset links. With `log`, nothing is sent and **login by code is switched off** in production. On Brevo, turn off "Authorised IPs" or add the server's IP, or every send is refused. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Optional. Google Cloud console → APIs & Services → Credentials → OAuth client ID (Web application). Authorised redirect URI: `https://api.khetse.in/api/auth/google/callback`. Publish the OAuth consent screen (scopes: openid, email, profile). |
 | `ALLOWED_IMAGE_HOSTS` | Comma-separated hosts farmers may paste image links from (default: Cloudinary, Unsplash, Wikimedia). |
 | `CLIENT_ORIGINS` | `https://khetse.in` |
@@ -66,7 +66,7 @@ If the apps must live on unrelated domains (e.g. `*.vercel.app` + `*.onrender.co
 | `ROAD_DISTANCE_ENABLED` / `OSRM_URL` | Keep `false` unless you run your own OSRM. The public demo server is for light use only. |
 | `REC_DEFAULT_RADIUS_KM` / `REC_MAX_RADIUS_KM` | `8` / `25` (tune per city) |
 | `CLOUDINARY_*` | From the Cloudinary dashboard (optional) |
-| `SMS_PROVIDER` / `MSG91_AUTH_KEY` / `MSG91_OTP_TEMPLATE_ID` / `MSG91_TEMPLATES` | Login codes and order texts. With `log`, **OTP login is switched off in production** (the login page shows password only). For `msg91`: a DLT-approved OTP template whose variable is `otp`, plus optional `event:templateId` pairs for `order_new_farmer`, `order_out_for_delivery` and `application_approved`. |
+| `SMS_PROVIDER` / `MSG91_AUTH_KEY` / `MSG91_TEMPLATES` | Order texts only (login and reset codes go by email). For `msg91`: `event:templateId` pairs for `order_new_farmer`, `order_out_for_delivery` and `application_approved`. |
 | `ONLINE_PAYMENTS_ENABLED` | `false` (default): cash on delivery only, whatever Razorpay keys are set. |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` | From the Razorpay dashboard (optional, used only with `ONLINE_PAYMENTS_ENABLED=true`; the keys alone still let old online orders reconcile). Add a webhook to `https://api.khetse.in/api/payments/razorpay/webhook` for `payment.captured` and `payment.failed`. |
 

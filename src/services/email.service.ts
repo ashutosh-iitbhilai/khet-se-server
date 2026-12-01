@@ -68,7 +68,7 @@ export async function sendEmail(mail: Email): Promise<void> {
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** Minimal, client-safe layout: one column, inline styles, square button. */
-export function layout(opts: { heading: string; paragraphs: string[]; button?: { label: string; url: string }; footer?: string }) {
+export function layout(opts: { heading: string; paragraphs: string[]; code?: string; button?: { label: string; url: string }; footer?: string }) {
   const p = (t: string) => `<p style="margin:0 0 16px;font-size:15px;line-height:1.5;color:#3b2f24">${escape(t)}</p>`;
   const button = opts.button
     ? `<p style="margin:24px 0"><a href="${escape(opts.button.url)}" style="display:inline-block;background:#2f6b2f;color:#ffffff;text-decoration:none;padding:12px 22px;font-weight:600;font-size:15px">${escape(opts.button.label)}</a></p>
@@ -81,6 +81,7 @@ export function layout(opts: { heading: string; paragraphs: string[]; button?: {
       <tr><td style="padding:28px 24px">
         <h1 style="margin:0 0 16px;font-size:20px;color:#3b2f24">${escape(opts.heading)}</h1>
         ${opts.paragraphs.map(p).join('')}
+        ${opts.code ? `<p style="margin:8px 0 24px;font-size:32px;font-weight:700;letter-spacing:8px;color:#2f6b2f">${escape(opts.code)}</p>` : ''}
         ${button}
         ${opts.footer ? `<p style="margin:24px 0 0;font-size:12px;color:#7a6a5a">${escape(opts.footer)}</p>` : ''}
       </td></tr>

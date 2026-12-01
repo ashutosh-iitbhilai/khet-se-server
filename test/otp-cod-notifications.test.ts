@@ -1,5 +1,5 @@
 /**
- * OTP login and sign-up, cash-on-delivery only, and the notifications module
+ * OTP login, sign-up and password reset by email code, cash-on-delivery only, and the notifications module
  * (inbox, outbox dispatch with retries, workflow and order events).
  */
 import request from 'supertest';
@@ -8,15 +8,20 @@ import { addListing, app, auth, createAdmin, createCustomer, createFarm, eastKm,
 import { testSmsOutbox, dispatchOutbox, OutboxMessage, Notification } from '../src/modules/notifications';
 import { OtpChallenge } from '../src/modules/otp-auth';
 import * as sms from '../src/modules/notifications/sms';
+import { testOutbox } from '../src/services/email.service';
+import { env } from '../src/config/env';
 
 useDatabase();
 
-const codeFor = (phone: string) => {
-  const m = [...testSmsOutbox].reverse().find((s) => s.to === phone && s.template === 'otp');
-  return m?.vars.otp;
+/** The latest code emailed to an address. */
+const codeFor = (email: string) => {
+  const m = [...testOutbox].reverse().find((e) => e.to === email && /^\d{6} is your Khet Se/.test(e.subject));
+  return m?.subject.slice(0, 6);
 };
-const requestCode = (phone: string) => http().post('/api/auth/otp/request').send({ phone });
-const verify = (phone: string, code: string) => http().post('/api/auth/otp/verify').send({ phone, code });
+const uniqueEmail = () => `otp-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}@test.khetse`;
+const masked = (email: string) => `${email.slice(0, 2)}•••@${email.split('@')[1]}`;
+const requestCode = (email: string) => http().post('/api/auth/otp/request').send({ email });
+const verify = (email: string, code: string) => http().post('/api/auth/otp/verify').send({ email, code });
 
 /** Order notifications are written just after the response; wait for them. */
 async function waitFor<T>(fn: () => Promise<T | null | undefined | false>, ms = 3000): Promise<T> {
@@ -30,97 +35,116 @@ async function waitFor<T>(fn: () => Promise<T | null | undefined | false>, ms = 
 }
 const inboxOf = async (token: string) => (await http().get('/api/notifications').set(auth(token))).body;
 
-describe('OTP login', () => {
-  it('signs up a new number with a code, then logs it in with the next code', async () => {
-    const phone = uniquePhone();
-    const sent = await requestCode(`+91 ${phone}`).expect(200);
-    expect(sent.body.data).toMatchObject({ sentTo: `•••••${phone.slice(-5)}`, length: 6, resendInSeconds: 30 });
-    const code = codeFor(phone)!;
+describe('OTP login by email', () => {
+  it('signs up a new address with a code, then logs it in with the next code', async () => {
+    const email = uniqueEmail();
+    const sent = await requestCode(email.toUpperCase()).expect(200);
+    expect(sent.body.data).toMatchObject({ sentTo: masked(email), length: 6, resendInSeconds: 30 });
+    const code = codeFor(email)!;
     expect(code).toMatch(/^\d{6}$/);
+    expect([...testOutbox].reverse().find((e) => e.to === email)?.html).toContain(code);
     // Only a hash is stored.
-    const stored = await OtpChallenge.findOne({ phone }).lean();
+    const stored = await OtpChallenge.findOne({ email }).lean();
     expect(JSON.stringify(stored)).not.toContain(code);
 
-    const v = await verify(phone, code).expect(200);
-    expect(v.body.data).toMatchObject({ needsSignup: true, phone });
+    const v = await verify(email, code).expect(200);
+    expect(v.body.data).toMatchObject({ needsSignup: true, email });
     expect(v.headers['set-cookie']).toBeUndefined(); // not signed in yet
 
-    const s = await http().post('/api/auth/otp/signup').send({ signupToken: v.body.data.signupToken, name: 'Ramesh Sahu', role: 'farmer' }).expect(201);
-    expect(s.body.data.user).toMatchObject({ phone, role: 'farmer', name: 'Ramesh Sahu' });
+    const phone = uniquePhone();
+    const s = await http().post('/api/auth/otp/signup').send({ signupToken: v.body.data.signupToken, name: 'Ramesh Sahu', role: 'farmer', phone }).expect(201);
+    expect(s.body.data.user).toMatchObject({ email, phone, role: 'farmer', name: 'Ramesh Sahu' });
     expect(String(s.headers['set-cookie'])).toContain('HttpOnly');
     // A farmer account gets its onboarding started, like password sign-up.
     expect((await http().get('/api/onboarding/me').set(auth(s.body.data.token))).status).toBe(200);
     // The sign-up token works once.
     expect((await http().post('/api/auth/otp/signup').send({ signupToken: v.body.data.signupToken, name: 'Again', role: 'customer' })).body.error.code).toBe('SIGNUP_EXPIRED');
 
-    // Next time: same number, straight in.
-    await OtpChallenge.collection.updateMany({ phone }, { $set: { createdAt: new Date(Date.now() - 60_000) } }); // past the resend wait
-    await requestCode(phone).expect(200);
-    const login = await verify(phone, codeFor(phone)!).expect(200);
-    expect(login.body.data.user).toMatchObject({ phone, role: 'farmer' });
+    // Next time: same address, straight in.
+    await OtpChallenge.collection.updateMany({ email }, { $set: { createdAt: new Date(Date.now() - 60_000) } }); // past the resend wait
+    await requestCode(email).expect(200);
+    const login = await verify(email, codeFor(email)!).expect(200);
+    expect(login.body.data.user).toMatchObject({ email, role: 'farmer' });
     expect(login.body.data.token).toBeTruthy();
+  });
+
+  it('signs up without a mobile number', async () => {
+    const email = uniqueEmail();
+    await requestCode(email).expect(200);
+    const v = await verify(email, codeFor(email)!).expect(200);
+    const s = await http().post('/api/auth/otp/signup').send({ signupToken: v.body.data.signupToken, name: 'Sunita', role: 'customer', phone: '' }).expect(201);
+    expect(s.body.data.user.email).toBe(email);
+    expect(s.body.data.user.phone).toBeUndefined();
   });
 
   it('logs in an existing password account and never accepts a code twice', async () => {
     const u = await registerUser('customer');
-    await requestCode(u.phone).expect(200);
-    const code = codeFor(u.phone)!;
-    expect((await verify(u.phone, code).expect(200)).body.data.user.id).toBe(u.user.id);
-    expect((await verify(u.phone, code)).body.error.code).toBe('OTP_EXPIRED');
+    await requestCode(u.email).expect(200);
+    const code = codeFor(u.email)!;
+    expect((await verify(u.email, code).expect(200)).body.data.user.id).toBe(u.user.id);
+    expect((await verify(u.email, code)).body.error.code).toBe('OTP_EXPIRED');
   });
 
   it('limits resends, wrong guesses and codes per hour', async () => {
-    const phone = uniquePhone();
-    await requestCode(phone).expect(200);
-    const tooSoon = await requestCode(phone);
+    const email = uniqueEmail();
+    await requestCode(email).expect(200);
+    const tooSoon = await requestCode(email);
     expect(tooSoon.status).toBe(429);
     expect(tooSoon.body.error.code).toBe('OTP_TOO_SOON');
 
-    const right = codeFor(phone)!;
+    const right = codeFor(email)!;
     const wrong = right === '000000' ? '111111' : '000000';
-    const first = await verify(phone, wrong);
+    const first = await verify(email, wrong);
     expect(first.body.error).toMatchObject({ code: 'OTP_INVALID', message: 'Wrong code. 4 tries left.' });
-    for (let i = 0; i < 4; i++) await verify(phone, wrong);
+    for (let i = 0; i < 4; i++) await verify(email, wrong);
     // Locked: even the right code no longer works.
-    expect((await verify(phone, right)).body.error.code).toMatch(/OTP_(LOCKED|EXPIRED)/);
+    expect((await verify(email, right)).body.error.code).toMatch(/OTP_(LOCKED|EXPIRED)/);
 
-    // At most 5 codes an hour per number.
-    await OtpChallenge.collection.updateMany({ phone }, { $set: { createdAt: new Date(Date.now() - 60_000) } });
+    // At most 5 codes an hour per address.
+    await OtpChallenge.collection.updateMany({ email }, { $set: { createdAt: new Date(Date.now() - 60_000) } });
     for (let i = 0; i < 4; i++) {
-      await OtpChallenge.collection.insertOne({ phone, codeHash: 'x', expiresAt: new Date(), attempts: 0, consumedAt: new Date(), createdAt: new Date(Date.now() - 120_000) });
+      await OtpChallenge.collection.insertOne({ email, purpose: 'login', codeHash: 'x', expiresAt: new Date(), attempts: 0, consumedAt: new Date(), createdAt: new Date(Date.now() - 120_000) });
     }
-    expect((await requestCode(phone)).body.error.code).toBe('OTP_LIMIT');
+    expect((await requestCode(email)).body.error.code).toBe('OTP_LIMIT');
   });
 
   it('expires codes and keeps a new code from reviving an old one', async () => {
-    const phone = uniquePhone();
-    await requestCode(phone).expect(200);
-    const old = codeFor(phone)!;
-    await OtpChallenge.collection.updateMany({ phone }, { $set: { createdAt: new Date(Date.now() - 60_000) } });
-    await requestCode(phone).expect(200);
-    const fresh = codeFor(phone)!;
-    if (old !== fresh) expect((await verify(phone, old)).body.error.code).toBe('OTP_INVALID');
-    await OtpChallenge.updateMany({ phone }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
-    expect((await verify(phone, fresh)).body.error.code).toBe('OTP_EXPIRED');
+    const email = uniqueEmail();
+    await requestCode(email).expect(200);
+    const old = codeFor(email)!;
+    await OtpChallenge.collection.updateMany({ email }, { $set: { createdAt: new Date(Date.now() - 60_000) } });
+    await requestCode(email).expect(200);
+    const fresh = codeFor(email)!;
+    if (old !== fresh) expect((await verify(email, old)).body.error.code).toBe('OTP_INVALID');
+    await OtpChallenge.updateMany({ email }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await verify(email, fresh)).body.error.code).toBe('OTP_EXPIRED');
   });
 
-  it('refuses suspended accounts and admin sign-up, and reports OTP as available', async () => {
+  it('refuses suspended accounts, admin sign-up and mobile numbers, and reports OTP as available', async () => {
     expect((await http().get('/api/auth/providers')).body.data.otp).toBe(true);
     const { User } = await import('../src/models/User');
     const u = await registerUser('customer');
     await User.updateOne({ _id: u.user.id }, { $set: { status: 'suspended' } });
-    await requestCode(u.phone).expect(200);
-    expect((await verify(u.phone, codeFor(u.phone)!)).status).toBe(403);
+    await requestCode(u.email).expect(200);
+    expect((await verify(u.email, codeFor(u.email)!)).status).toBe(403);
     expect((await http().post('/api/auth/otp/signup').send({ signupToken: 'x'.repeat(40), name: 'Boss', role: 'admin' })).status).toBe(400);
+    // Codes go to email only.
+    expect((await http().post('/api/auth/otp/request').send({ phone: uniquePhone() })).status).toBe(400);
   });
 
-  it('does not create a code when the SMS cannot be sent', async () => {
-    const phone = uniquePhone();
-    const spy = vi.spyOn(sms.smsTransport, 'send').mockRejectedValueOnce(new Error('provider down'));
-    const res = await requestCode(phone);
-    spy.mockRestore();
-    expect(res.status).toBe(502);
-    expect(await OtpChallenge.countDocuments({ phone })).toBe(0);
+  it('does not create a code when the email cannot be sent', async () => {
+    const email = uniqueEmail();
+    const was = { provider: env.EMAIL_PROVIDER, key: env.EMAIL_API_KEY };
+    Object.assign(env, { EMAIL_PROVIDER: 'brevo', EMAIL_API_KEY: 'test-key' });
+    const spy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('provider down'));
+    try {
+      const res = await requestCode(email);
+      expect(res.status).toBe(502);
+    } finally {
+      spy.mockRestore();
+      Object.assign(env, { EMAIL_PROVIDER: was.provider, EMAIL_API_KEY: was.key });
+    }
+    expect(await OtpChallenge.countDocuments({ email })).toBe(0);
   });
 });
 
@@ -153,13 +177,11 @@ describe('cash on delivery only', () => {
 
 describe('development code on screen', () => {
   it('shows the code only in development with the log provider', async () => {
-    const { env } = await import('../src/config/env');
-    const phone = uniquePhone();
-    expect((await requestCode(phone).expect(200)).body.data.devCode).toBeUndefined();
+    expect((await requestCode(uniqueEmail()).expect(200)).body.data.devCode).toBeUndefined();
     const before = env.NODE_ENV;
+    const other = uniqueEmail();
     (env as { NODE_ENV: string }).NODE_ENV = 'development';
     try {
-      const other = uniquePhone();
       const shown = (await requestCode(other).expect(200)).body.data.devCode;
       expect(shown).toMatch(/^\d{6}$/);
       (env as { NODE_ENV: string }).NODE_ENV = before;
@@ -171,64 +193,64 @@ describe('development code on screen', () => {
   });
 });
 
-describe('forgot password by SMS code', () => {
-  const resetRequest = (phone: string) => http().post('/api/auth/otp/reset/request').send({ phone });
-  const reset = (phone: string, code: string, password: string) => http().post('/api/auth/otp/reset').send({ phone, code, password });
-  const login = (phone: string, password: string) => http().post('/api/auth/login').send({ identifier: phone, password });
+describe('forgot password by email code', () => {
+  const resetRequest = (email: string) => http().post('/api/auth/otp/reset/request').send({ email });
+  const reset = (email: string, code: string, password: string) => http().post('/api/auth/otp/reset').send({ email, code, password });
+  const login = (identifier: string, password: string) => http().post('/api/auth/login').send({ identifier, password });
 
   it('sets a new password, ends old sessions and signs the person in', async () => {
     const u = await registerUser('customer');
     const device = request.agent(app);
-    await device.post('/api/auth/login').send({ identifier: u.phone, password: 'pass1234' }).expect(200);
-    const sent = await resetRequest(u.phone).expect(200);
-    expect(sent.body.data).toMatchObject({ length: 6, resendInSeconds: 30 });
-    const m = [...testSmsOutbox].reverse().find((s) => s.to === u.phone);
-    expect(m?.text).toContain('reset your Khet Se password');
-    const code = codeFor(u.phone)!;
+    await device.post('/api/auth/login').send({ identifier: u.email, password: 'pass1234' }).expect(200);
+    const sent = await resetRequest(u.email).expect(200);
+    expect(sent.body.data).toMatchObject({ sentTo: masked(u.email), length: 6, resendInSeconds: 30 });
+    const m = [...testOutbox].reverse().find((e) => e.to === u.email);
+    expect(m?.subject).toContain('password reset code');
+    const code = codeFor(u.email)!;
 
     // Too-weak passwords are refused before the code is used.
-    expect((await reset(u.phone, code, 'short')).status).toBe(400);
-    const r = await reset(u.phone, code, 'newpass987').expect(200);
+    expect((await reset(u.email, code, 'short')).status).toBe(400);
+    const r = await reset(u.email, code, 'newpass987').expect(200);
     expect(r.body.data.user.id).toBe(u.user.id);
-    // The old session is ended and the old password no longer works.
+    // The old session is ended and the old password no longer works (by email or mobile).
     await device.post('/api/auth/refresh').expect(401);
-    expect((await login(u.phone, 'pass1234')).status).toBe(401);
+    expect((await login(u.email, 'pass1234')).status).toBe(401);
     expect((await login(u.phone, 'newpass987')).status).toBe(200);
     // The code works once.
-    expect((await reset(u.phone, code, 'another987')).body.error.code).toBe('OTP_EXPIRED');
+    expect((await reset(u.email, code, 'another987')).body.error.code).toBe('OTP_EXPIRED');
   });
 
   it('keeps login codes and reset codes apart', async () => {
     const u = await registerUser('farmer');
-    await requestCode(u.phone).expect(200);
-    const loginCode = codeFor(u.phone)!;
-    expect((await reset(u.phone, loginCode, 'newpass987')).body.error.code).toBe('OTP_EXPIRED');
+    await requestCode(u.email).expect(200);
+    const loginCode = codeFor(u.email)!;
+    expect((await reset(u.email, loginCode, 'newpass987')).body.error.code).toBe('OTP_EXPIRED');
 
-    await OtpChallenge.collection.updateMany({ phone: u.phone }, { $set: { createdAt: new Date(Date.now() - 60_000) } });
-    await resetRequest(u.phone).expect(200);
-    const resetCode = codeFor(u.phone)!;
-    expect((await verify(u.phone, resetCode)).body.error.code).toBe('OTP_EXPIRED');
-    expect((await login(u.phone, 'pass1234')).status).toBe(200);
+    await OtpChallenge.collection.updateMany({ email: u.email }, { $set: { createdAt: new Date(Date.now() - 60_000) } });
+    await resetRequest(u.email).expect(200);
+    const resetCode = codeFor(u.email)!;
+    expect((await verify(u.email, resetCode)).body.error.code).toBe('OTP_EXPIRED');
+    expect((await login(u.email, 'pass1234')).status).toBe(200);
   });
 
-  it('answers the same for unknown numbers, sends nothing, and limits wrong codes', async () => {
-    const unknown = uniquePhone();
-    const before = testSmsOutbox.length;
+  it('answers the same for unknown addresses, sends nothing, and limits wrong codes', async () => {
+    const unknown = uniqueEmail();
+    const before = testOutbox.length;
     const r = await resetRequest(unknown).expect(200);
-    expect(r.body.data.sentTo).toBe(`•••••${unknown.slice(-5)}`);
-    expect(testSmsOutbox.length).toBe(before);
+    expect(r.body.data.sentTo).toBe(masked(unknown));
+    expect(testOutbox.length).toBe(before);
     expect((await reset(unknown, '123456', 'newpass987')).status).toBe(400);
-    // Resend limit applies to unknown numbers too.
+    // Resend limit applies to unknown addresses too.
     expect((await resetRequest(unknown)).body.error.code).toBe('OTP_TOO_SOON');
 
     const u = await registerUser('customer');
-    await resetRequest(u.phone).expect(200);
-    const right = codeFor(u.phone)!;
+    await resetRequest(u.email).expect(200);
+    const right = codeFor(u.email)!;
     const wrong = right === '000000' ? '111111' : '000000';
-    for (let i = 0; i < 4; i++) expect((await reset(u.phone, wrong, 'newpass987')).body.error.code).toBe('OTP_INVALID');
-    expect((await reset(u.phone, wrong, 'newpass987')).body.error.code).toBe('OTP_LOCKED');
-    expect((await reset(u.phone, right, 'newpass987')).status).toBe(400);
-    expect((await login(u.phone, 'pass1234')).status).toBe(200);
+    for (let i = 0; i < 4; i++) expect((await reset(u.email, wrong, 'newpass987')).body.error.code).toBe('OTP_INVALID');
+    expect((await reset(u.email, wrong, 'newpass987')).body.error.code).toBe('OTP_LOCKED');
+    expect((await reset(u.email, right, 'newpass987')).status).toBe(400);
+    expect((await login(u.email, 'pass1234')).status).toBe(200);
   });
 });
 

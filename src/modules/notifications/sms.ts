@@ -27,7 +27,6 @@ export const smsDeliverable = () => env.SMS_PROVIDER !== 'log';
 /** Whether this event has a way to be sent at all. */
 export function smsTemplateAvailable(template: string) {
   if (env.SMS_PROVIDER === 'log') return true;
-  if (template === 'otp') return Boolean(env.MSG91_OTP_TEMPLATE_ID);
   return Boolean(env.MSG91_TEMPLATES[template]);
 }
 
@@ -42,7 +41,7 @@ export const smsTransport = { send: deliverSms };
 async function deliverSms(sms: Sms): Promise<void> {
   switch (env.SMS_PROVIDER) {
     case 'msg91': {
-      const templateId = sms.template === 'otp' ? env.MSG91_OTP_TEMPLATE_ID : env.MSG91_TEMPLATES[sms.template];
+      const templateId = env.MSG91_TEMPLATES[sms.template];
       if (!templateId) throw new Error(`No MSG91 template for "${sms.template}"`);
       const res = await fetch('https://control.msg91.com/api/v5/flow', {
         method: 'POST',

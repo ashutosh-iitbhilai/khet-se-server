@@ -1,48 +1,53 @@
 # OTP Login, Cash on Delivery and Notifications
 
 Status: implemented and tested.
-- Server: 176/176 tests (15 for OTP, including 3 for reset by SMS).
+- Server: 178/178 tests (17 for codes by email: login, sign-up and password reset).
 - Client: 23/23 tests, typecheck clean.
-- Checked in the browser: OTP sign-up as a new customer, the cash-on-delivery checkout, an order whose farmer SMS went through the outbox, the inbox, and "mark all as read".
+- Checked in the browser: a login code sent to a real inbox through Brevo, the forgot-password page, the cash-on-delivery checkout, the inbox, and "mark all as read".
 
-## 1. OTP login (`src/modules/otp-auth`)
+## 1. Login and forgot password with a code by email (`src/modules/otp-auth`)
+
+Codes go by **email** (Brevo), not SMS. Mobile numbers are not used for codes.
 
 One screen covers both login and sign-up:
 
 ```
-Mobile number → POST /api/auth/otp/request → 6-digit SMS code
-Code          → POST /api/auth/otp/verify
-                 ├─ number has an account → signed in (same cookies as password login)
-                 └─ new number            → { needsSignup, signupToken } (valid 15 min)
-Name + role   → POST /api/auth/otp/signup → account created (customer or farmer), signed in
+Email                    → POST /api/auth/otp/request → 6-digit code by email
+Code                     → POST /api/auth/otp/verify
+                            ├─ address has an account → signed in (same cookies as password login)
+                            └─ new address            → { needsSignup, signupToken } (valid 15 min)
+Name + role (+ mobile)   → POST /api/auth/otp/signup → account created (customer or farmer), signed in
 ```
+
+The mobile number at sign-up is optional; it is used only for delivery calls and order SMS.
 
 | Rule | Value |
 |---|---|
 | Code expiry | 5 minutes (`OTP_TTL_MINUTES`) |
 | Resend | after 30 seconds |
-| Codes per number | 5 per hour |
+| Codes per address | 5 per hour |
 | Wrong tries per code | 5, then a new code is needed |
 | Per IP | 10 code requests and 30 verifications per 15 minutes |
 | Storage | only an HMAC of the code; rows deleted after 24 hours |
-| New code | replaces any open code for the number |
+| New code | replaces any open code for the address |
 | Account roles | customer or farmer (admin accounts are never self-registered) |
 
-- Requesting a code says nothing about whether the number has an account.
-- If the SMS cannot be sent, no code is created and the user sees "try again".
+- Requesting a code says nothing about whether the address has an account.
+- If the email cannot be sent, no code is created and the user sees "try again".
 - Suspended accounts are refused after the code.
-- **Forgot password by SMS code:**
+- **Forgot password:**
   ```
-  Mobile number          → POST /api/auth/otp/reset/request → 6-digit code by SMS
+  Email                  → POST /api/auth/otp/reset/request → 6-digit code by email
   Code + new password    → POST /api/auth/otp/reset → password changed, every other device
                            signed out, open email reset links cancelled, signed in here
   ```
   - Reset codes and login codes are kept apart: one never works for the other.
-  - Same limits as login codes. A code goes only to a number with an active account, but the answer is the same either way.
-  - The forgot-password page has two tabs, **Code by SMS** (default) and **Email link**. Mobile-only accounts can now reset too.
-- Password login, Google sign-in and the email reset link still work. The login page shows two tabs, **Code by SMS** (default) and **Password**.
-- **Development:** with `SMS_PROVIDER=log`, no SMS is sent. The code is printed in the API log and shown on the screen (`devCode` in the response, only when `NODE_ENV=development`).
-- **Production:** OTP login turns on only with a real SMS provider. Until then `/api/auth/providers` reports `otp: false` and the page shows password login only.
+  - Same limits as login codes. A code goes only to an address with an active account, but the answer is the same either way.
+  - Accounts without an email cannot reset by code; they contact support.
+- The login page has two tabs, **Code by email** (default) and **Password**. Password login still accepts a mobile number or an email. Google sign-in still works.
+- The older email reset link (`/api/auth/forgot-password`) still works for links already sent, and is used when codes are unavailable.
+- **Development:** with `EMAIL_PROVIDER=log`, no email is sent. The code is printed in the API log and shown on the screen (`devCode` in the response, only when `NODE_ENV=development`).
+- **Production:** codes turn on only with a real email provider. Until then `/api/auth/providers` reports `otp: false` and the pages show password login and the reset link.
 
 ## 2. Cash on delivery only
 
@@ -113,13 +118,14 @@ workflow engine ──onTransition hook (same txn)───┤
 
 ## 4. Setting up SMS (production)
 
+SMS is used only for order updates (login codes go by email).
+
 1. Create an MSG91 account and register the sender ID and templates on DLT.
-2. Register the OTP template with a variable named `otp`, for example: `##otp## is your Khet Se login code. It expires in 5 minutes. Do not share it with anyone.`
-3. Optional order templates, whose variables match the template's variables (`templates.ts`):
+2. Order templates, whose variables match the template's variables (`templates.ts`):
    - `order_new_farmer`: orderNumber, items, amount, acceptBy
    - `order_out_for_delivery`: farmName, amount, code
    - `application_approved`
-4. Set `SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY`, `MSG91_OTP_TEMPLATE_ID`, and `MSG91_TEMPLATES=order_new_farmer:<id>,order_out_for_delivery:<id>`.
+3. Set `SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY`, and `MSG91_TEMPLATES=order_new_farmer:<id>,order_out_for_delivery:<id>`.
 
 An event without a template sends no SMS; it still appears in the in-app inbox.
 

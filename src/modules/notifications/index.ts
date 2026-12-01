@@ -6,7 +6,7 @@
  * See docs/upgrade/OTP_COD_NOTIFICATIONS.md.
  */
 export { Notification, OutboxMessage } from './models';
-export { notify, dispatchOutbox, sendOtp, inbox, unreadCount, markRead, markAllRead, outboxHealth } from './service';
+export { notify, dispatchOutbox, sendOtp, emailDeliverable, inbox, unreadCount, markRead, markAllRead, outboxHealth } from './service';
 export { registerNotificationHooks, orderPlaced, orderGroupChanged, deliveryRequested } from './events';
 export { smsDeliverable, testSmsOutbox } from './sms';
 export { TEMPLATES, type TemplateName } from './templates';

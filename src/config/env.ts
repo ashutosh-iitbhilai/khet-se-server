@@ -48,7 +48,6 @@ const envSchema = z.object({
   SMS_PROVIDER: z.enum(['log', 'msg91']).default('log'),
   MSG91_AUTH_KEY: z.string().optional().default(''),
   /** MSG91 flow (DLT-approved template) for the login code; its variable must be named "otp". */
-  MSG91_OTP_TEMPLATE_ID: z.string().optional().default(''),
   /** Other DLT templates, "event:templateId,..." (e.g. order_new_farmer:65f...). Unmapped events send no SMS. */
   MSG91_TEMPLATES: z
     .string()
@@ -136,9 +135,9 @@ if (env.NODE_ENV === 'production' && env.EMAIL_PROVIDER === 'log') {
   console.warn('⚠️  EMAIL_PROVIDER is "log": password-reset emails will not be sent. Set EMAIL_PROVIDER and EMAIL_API_KEY.');
 }
 
-if (env.SMS_PROVIDER === 'msg91' && (!env.MSG91_AUTH_KEY || !env.MSG91_OTP_TEMPLATE_ID)) {
+if (env.SMS_PROVIDER === 'msg91' && !env.MSG91_AUTH_KEY) {
   // eslint-disable-next-line no-console
-  console.error('❌ MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID are required when SMS_PROVIDER is msg91');
+  console.error('❌ MSG91_AUTH_KEY is required when SMS_PROVIDER is msg91');
   process.exit(1);
 }
 

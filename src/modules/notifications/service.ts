@@ -4,7 +4,7 @@
  *   notify(user, template, vars)  → in-app inbox row (always) + outbox rows for SMS / email
  *                                   (per template), written in the caller's transaction
  *   dispatchOutbox()              → background job: sends due outbox rows, retries with backoff
- *   sendOtp(phone, code)          → login codes: sent immediately, never stored
+ *   sendOtp(email, code)          → login and reset codes by email: sent immediately, never stored
  */
 import type { ClientSession, Types } from 'mongoose';
 import { User } from '../../models/User';
@@ -156,8 +156,22 @@ export async function outboxHealth() {
 
 // ─── Login codes ────────────────────────────────────────────────────────────
 
-/** Sends a login code right away. The code is never written to the database or the outbox. */
-export async function sendOtp(phone: string, code: string, minutes: number, purpose: 'login' | 'reset' = 'login') {
+/** Whether codes can really reach people's inboxes. */
+export const emailDeliverable = () => env.EMAIL_PROVIDER !== 'log';
+
+/** Sends a login or reset code by email right away. The code is never written to the database or the outbox. */
+export async function sendOtp(to: string, code: string, minutes: number, purpose: 'login' | 'reset' = 'login') {
   const what = purpose === 'reset' ? 'code to reset your Khet Se password' : 'Khet Se login code';
-  await sendSms({ to: phone, template: 'otp', vars: { otp: code }, text: `${code} is your ${what}. It expires in ${minutes} minutes. Do not share it with anyone.` });
+  const line = `${code} is your ${what}. It expires in ${minutes} minutes. Do not share it with anyone.`;
+  await sendEmail({
+    to,
+    subject: purpose === 'reset' ? `${code} is your Khet Se password reset code` : `${code} is your Khet Se login code`,
+    text: `${line}\n\nIf you didn't ask for this code, ignore this email.`,
+    html: layout({
+      heading: purpose === 'reset' ? 'Reset your password' : 'Your login code',
+      paragraphs: [`Use this code to ${purpose === 'reset' ? 'choose a new password' : 'log in'}. It expires in ${minutes} minutes.`],
+      code,
+      footer: "Do not share this code with anyone. If you didn't ask for it, ignore this email.",
+    }),
+  });
 }
