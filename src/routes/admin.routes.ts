@@ -6,6 +6,7 @@ import { asyncHandler } from '../utils/asyncHandler';
 import {
   auditSchema,
   cancelGroupSchema,
+  createUserSchema,
   decideVerificationSchema,
   listOrdersSchema,
   listPaymentsSchema,
@@ -23,6 +24,7 @@ router.use(authenticate, authorize('admin'));
 
 router.get('/overview', asyncHandler(ctrl.overview));
 router.get('/users', validate(listUsersSchema), asyncHandler(ctrl.users));
+router.post('/users', validate(createUserSchema), asyncHandler(ctrl.createUser));
 router.get('/users/:id', validate(userIdSchema), asyncHandler(ctrl.user));
 router.patch('/users/:id/status', validate(setStatusSchema), asyncHandler(ctrl.setStatus));
 router.get('/verification', validate(verificationQueueSchema), asyncHandler(ctrl.verificationQueue));

@@ -19,6 +19,9 @@ import { logger } from '../utils/logger';
 import { escapeRegex, pageMeta, skipFor } from '../utils/pagination';
 import { forCustomer, transitionGroup } from './order/order.service';
 import { setUserStatus } from './user.service';
+import { ensureFarmerForUser } from './farmer.service';
+import { layout, sendEmail } from './email.service';
+import { env } from '../config/env';
 
 const DAY = 86_400_000;
 const oid = (id: string) => new Types.ObjectId(id);
@@ -182,6 +185,45 @@ export async function userDetail(id: string) {
 async function farmerActions(farmerId: Types.ObjectId) {
   const rows = await AdminAction.find({ targetType: 'farmer', targetId: farmerId }).sort({ createdAt: -1 }).limit(20).populate<{ admin: { name: string } }>('admin', 'name').lean();
   return rows.map((a) => ({ id: String(a._id), action: a.action, note: a.note, by: a.admin?.name, at: a.createdAt }));
+}
+
+/**
+ * Creates a customer or farmer account for someone who can't sign up themselves. The account
+ * has no password: the person logs in with a code sent to their email (or sets a password with
+ * "Forgot password"). A welcome email tells them how; if it cannot be sent the account still
+ * exists and the admin is told.
+ */
+export async function createUser(adminId: string, input: { name: string; email: string; phone: string; role: 'customer' | 'farmer' }) {
+  if (await User.exists({ email: input.email })) {
+    throw new ApiError(409, 'EMAIL_TAKEN', 'An account with this email already exists.', [{ field: 'email', message: 'Already registered' }]);
+  }
+  if (await User.exists({ phone: input.phone })) {
+    throw new ApiError(409, 'PHONE_TAKEN', 'An account with this mobile number already exists.', [{ field: 'phone', message: 'Already registered' }]);
+  }
+  const user = await User.create({ name: input.name, email: input.email, phone: input.phone, role: input.role, status: 'active' });
+  if (user.role === 'farmer') await ensureFarmerForUser(user._id);
+  await audit(adminId, 'user.created', { type: 'user', id: user._id, label: `${user.name} (${user.role})` }, undefined, { email: user.email, phone: user.phone });
+
+  const login = `${env.WEB_URL}/login`;
+  const what = user.role === 'farmer' ? 'a farmer account, so you can sell your produce' : 'an account, so you can order fresh produce';
+  let welcomeEmailSent = true;
+  try {
+    await sendEmail({
+      to: user.email!,
+      subject: 'Your Khet Se account is ready',
+      text: `Namaste ${user.name},\n\nThe Khet Se team has made ${what}.\nLog in at ${login}: choose "Code by email", enter ${user.email} and type the code we send you.\nTo use a password instead, choose "Forgot password" on the login page.`,
+      html: layout({
+        heading: 'Your Khet Se account is ready',
+        paragraphs: [`Namaste ${user.name},`, `The Khet Se team has made ${what}.`, `To log in, choose "Code by email", enter ${user.email} and type the code we send you. To use a password instead, choose "Forgot password" on the login page.`],
+        button: { label: 'Log in to Khet Se', url: login },
+        footer: "If you didn't expect this, reply to this email or ignore it.",
+      }),
+    });
+  } catch (err) {
+    welcomeEmailSent = false;
+    logger.error(`Welcome email to user ${user._id} failed`, err);
+  }
+  return { user, welcomeEmailSent };
 }
 
 export async function setStatus(adminId: string, userId: string, status: 'active' | 'suspended', reason: string) {

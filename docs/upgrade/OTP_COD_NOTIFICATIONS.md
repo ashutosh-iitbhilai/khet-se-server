@@ -1,7 +1,7 @@
 # OTP Login, Cash on Delivery and Notifications
 
 Status: implemented and tested.
-- Server: 179/179 tests (17 for codes by email: login, sign-up and password reset).
+- Server: 181/181 tests (17 for codes by email: login, sign-up and password reset).
 - Client: 23/23 tests, typecheck clean.
 - Checked in the browser: a login code sent to a real inbox through Brevo, the forgot-password page, the cash-on-delivery checkout, the inbox, and "mark all as read".
 
@@ -16,9 +16,12 @@ Codes go by **email** (Brevo), not SMS. Mobile numbers are not used for codes.
 | Sign-up with a password (customer or farmer) | Required | Required |
 | Sign-up with a code by email | The verified address | Optional |
 | Google | The Google address | None |
+| Made by an admin (People → New account) | Required | Required |
 | Admin (`npm run admin:create`) | Required (`ADMIN_EMAIL`) | Required (`ADMIN_PHONE`) |
 
 The email can be changed in account settings but not removed.
+
+**Accounts made by an admin** (`POST /api/admin/users`, admin only): for farmers or customers who can't sign up themselves. The account has no password; a welcome email tells the person to log in with "Code by email" (or set a password with "Forgot password"). Farmers get their onboarding started. Each creation is in the audit trail (`user.created`). Admin accounts can't be made this way.
 
 One screen covers both login and sign-up:
 

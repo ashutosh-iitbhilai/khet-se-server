@@ -10,6 +10,7 @@ export const ADMIN_ACTIONS = [
   'farmer.profile.rejected',
   'farmer.organic.verified',
   'farmer.organic.rejected',
+  'user.created',
   'user.suspended',
   'user.reactivated',
   'order.group.cancelled',

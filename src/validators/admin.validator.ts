@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { USER_ROLES } from '../models/User';
 import { GROUP_STATUSES, ORDER_STATUSES, PAYMENT_STATUSES } from '../models/Order';
-import { booleanQuery, dateInput, idParams, objectId, pagination } from './common';
+import { booleanQuery, dateInput, idParams, mobile, objectId, pagination } from './common';
 
 const note = z.string().trim().max(500);
 
@@ -10,6 +10,17 @@ export const listUsersSchema = z.object({
 });
 
 export const userIdSchema = z.object({ params: idParams });
+
+/** An admin creates a customer or farmer account (for people who can't sign up themselves). */
+export const createUserSchema = z.object({
+  body: z.object({
+    name: z.string().trim().min(2, 'Name is too short').max(80),
+    email: z.string().trim().toLowerCase().email('Enter a valid email').max(200),
+    phone: mobile,
+    // Admins are made only with `npm run admin:create`.
+    role: z.enum(['customer', 'farmer']),
+  }),
+});
 
 export const setStatusSchema = z.object({
   params: idParams,

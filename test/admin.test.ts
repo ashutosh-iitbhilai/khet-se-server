@@ -160,3 +160,46 @@ describe('admin console', () => {
     expect(trail.body.data[0]).toMatchObject({ by: 'Ops Admin' });
   });
 });
+
+describe('admin creates accounts', () => {
+  it('creates a farmer and a customer who then log in with a code by email', async () => {
+    const { testOutbox } = await import('../src/services/email.service');
+    const admin = await createAdmin('Account Maker');
+    const A = auth(admin.token);
+    const phone = uniquePhone();
+    const res = await http().post('/api/admin/users').set(A).send({ name: 'Sukhram Netam', email: 'Sukhram@Test.Khetse', phone: `+91 ${phone}`, role: 'farmer' }).expect(201);
+    expect(res.body.data).toMatchObject({ welcomeEmailSent: true, user: { name: 'Sukhram Netam', email: 'sukhram@test.khetse', phone, role: 'farmer', status: 'active' } });
+    const welcome = [...testOutbox].reverse().find((e) => e.to === 'sukhram@test.khetse');
+    expect(welcome?.subject).toBe('Your Khet Se account is ready');
+    expect(welcome?.text).toContain('Code by email');
+    // Farmers get their onboarding started, and the creation is audited.
+    expect(await Farmer.exists({ user: res.body.data.user.id })).toBeTruthy();
+    expect(await AdminAction.exists({ action: 'user.created', targetId: res.body.data.user.id })).toBeTruthy();
+
+    // No password yet: the person logs in with a code.
+    expect((await http().post('/api/auth/login').send({ identifier: phone, password: 'anything1' })).status).toBe(401);
+    await http().post('/api/auth/otp/request').send({ email: 'sukhram@test.khetse' }).expect(200);
+    const code = [...testOutbox].reverse().find((e) => e.to === 'sukhram@test.khetse' && /^\d{6} is your/.test(e.subject))!.subject.slice(0, 6);
+    const login = await http().post('/api/auth/otp/verify').send({ email: 'sukhram@test.khetse', code }).expect(200);
+    expect(login.body.data.user.role).toBe('farmer');
+
+    const c = await http().post('/api/admin/users').set(A).send({ name: 'Kavita Sahu', email: 'kavita@test.khetse', phone: uniquePhone(), role: 'customer' }).expect(201);
+    expect(c.body.data.user.role).toBe('customer');
+  });
+
+  it('refuses duplicates, missing fields, admin accounts and non-admins', async () => {
+    const admin = await createAdmin('Account Checker');
+    const A = auth(admin.token);
+    const existing = await registerUser('customer');
+    const dupEmail = await http().post('/api/admin/users').set(A).send({ name: 'Dup', email: existing.email, phone: uniquePhone(), role: 'customer' });
+    expect(dupEmail.status).toBe(409);
+    expect(dupEmail.body.error.code).toBe('EMAIL_TAKEN');
+    const dupPhone = await http().post('/api/admin/users').set(A).send({ name: 'Dup', email: 'dup-phone@test.khetse', phone: existing.phone, role: 'customer' });
+    expect(dupPhone.body.error.code).toBe('PHONE_TAKEN');
+    expect((await http().post('/api/admin/users').set(A).send({ name: 'No Email', phone: uniquePhone(), role: 'customer' })).status).toBe(400);
+    expect((await http().post('/api/admin/users').set(A).send({ name: 'No Phone', email: 'nophone@test.khetse', role: 'customer' })).status).toBe(400);
+    expect((await http().post('/api/admin/users').set(A).send({ name: 'Boss', email: 'boss2@test.khetse', phone: uniquePhone(), role: 'admin' })).status).toBe(400);
+    expect((await http().post('/api/admin/users').set(auth(existing.token)).send({ name: 'X', email: 'x@test.khetse', phone: uniquePhone(), role: 'customer' })).status).toBe(403);
+    expect(await User.exists({ email: 'nophone@test.khetse' })).toBeNull();
+  });
+});
