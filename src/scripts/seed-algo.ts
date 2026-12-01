@@ -253,6 +253,8 @@ async function seed() {
       city: 'Durg', pincode: c.pincode, location: toPoint(c.lng, c.lat), isDefault: true,
     });
   }
+  const { migrateWorkflows } = await import('../modules/farmer-onboarding/migrate');
+  await migrateWorkflows((m) => logger.info(m));
   await invalidateRecommendations();
   logger.info(`Algorithm test bed ready: ${ALGO_FARMS.length} farms (${listings} listings), ${customers.length} customers in Durg–Bhilai`);
   logger.info('Customers log in with mobile 9300000001… and DEMO_PASSWORD. Next: npm run algo:check');

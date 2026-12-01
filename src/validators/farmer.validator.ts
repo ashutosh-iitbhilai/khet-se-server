@@ -14,6 +14,8 @@ const profileBody = z.object({
       documentUrl: httpUrl.optional(),
       validUntil: dateInput.optional(),
     })
+    // null removes the certificate.
+    .nullable()
     .optional(),
 });
 

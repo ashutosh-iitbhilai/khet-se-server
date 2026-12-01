@@ -17,6 +17,9 @@ async function main() {
   await Promise.all(
     ['User', 'Farmer', 'Farm', 'Product', 'Inventory', 'Address', 'Order', 'Payment', 'Delivery', 'Session', 'PasswordReset', 'DeliveryPartner', 'AdminAction'].map((m) => import(`../models/${m}`)),
   );
+  // Workflow, onboarding, verification, evidence, audit and idempotency collections.
+  await import('../modules/farmer-onboarding');
+  await import('../core/idempotency');
   await connectDatabase();
   try {
     for (const model of Object.values(mongoose.models)) {

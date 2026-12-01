@@ -2,6 +2,7 @@
  * Admin console: platform overview, people (customers, farmers, delivery partners), farmer
  * verification, orders and transactions. Every change is written to the audit trail.
  */
+import { legacyDecision } from '../modules/farmer-onboarding';
 import { Types, type FilterQuery } from 'mongoose';
 import { AdminAction, type AdminActionType } from '../models/AdminAction';
 import { Address } from '../models/Address';
@@ -209,13 +210,17 @@ export async function setStatus(adminId: string, userId: string, status: 'active
 // ─── Farmer verification ────────────────────────────────────────────────────
 
 export async function verificationQueue(kind: 'profile' | 'organic' | 'all', page: number, limit: number) {
+  // "Profile" also covers new farms (or moved farms) of already-verified farmers awaiting review:
+  // verifying the profile again approves them.
+  const farmsWaiting = await Farm.distinct('farmer', { 'workflow.state': { $in: ['PENDING', 'UNDER_REVIEW'] } });
+  const profilePending: FilterQuery<unknown> = { $or: [{ profileStatus: 'pending' }, { _id: { $in: farmsWaiting }, profileStatus: 'verified' }] };
   const filter: FilterQuery<unknown> =
-    kind === 'profile' ? { profileStatus: 'pending' } : kind === 'organic' ? { 'organicCertification.status': 'pending' } : { $or: [{ profileStatus: 'pending' }, { 'organicCertification.status': 'pending' }] };
+    kind === 'profile' ? profilePending : kind === 'organic' ? { 'organicCertification.status': 'pending' } : { $or: [profilePending, { 'organicCertification.status': 'pending' }] };
   const [rows, total] = await Promise.all([
     Farmer.find(filter).sort({ updatedAt: 1 }).skip(skipFor(page, limit)).limit(limit).populate<{ user: { _id: Types.ObjectId; name: string; phone?: string; email?: string; createdAt: Date } }>('user', 'name phone email createdAt').lean(),
     Farmer.countDocuments(filter),
   ]);
-  const farms = await Farm.find({ farmer: { $in: rows.map((r) => r._id) } }, 'farmer name address deliveryRadiusKm').lean();
+  const farms = await Farm.find({ farmer: { $in: rows.map((r) => r._id) } }, 'farmer name address deliveryRadiusKm workflow.state').lean();
   const listings = await Inventory.aggregate<{ _id: Types.ObjectId; n: number }>([{ $match: { farmer: { $in: rows.map((r) => r._id) }, isActive: true } }, { $group: { _id: '$farmer', n: { $sum: 1 } } }]);
   return {
     items: rows.map((f) => ({
@@ -224,7 +229,7 @@ export async function verificationQueue(kind: 'profile' | 'organic' | 'all', pag
       bio: f.bio, experienceYears: f.experienceYears, practices: f.practices,
       profileStatus: f.profileStatus, profileReviewNote: f.profileReviewNote,
       organicCertification: f.organicCertification,
-      farms: farms.filter((x) => String(x.farmer) === String(f._id)).map((x) => ({ name: x.name, village: x.address?.village, district: x.address?.district, deliveryRadiusKm: x.deliveryRadiusKm })),
+      farms: farms.filter((x) => String(x.farmer) === String(f._id)).map((x) => ({ name: x.name, village: x.address?.village, district: x.address?.district, deliveryRadiusKm: x.deliveryRadiusKm, state: x.workflow?.state })),
       activeListings: listings.find((l) => String(l._id) === String(f._id))?.n ?? 0,
       waitingSince: f.updatedAt,
     })),
@@ -243,27 +248,18 @@ export async function decideVerification(
   if ((input.profile === 'rejected' || input.organic === 'rejected') && !input.note?.trim()) {
     throw ApiError.badRequest('Tell the farmer why it was rejected', [{ field: 'note', message: 'Required when rejecting' }]);
   }
-  if (input.organic && farmer.organicCertification.status === 'unsubmitted') {
-    throw ApiError.conflict('This farmer has not submitted an organic certificate');
-  }
-  const now = new Date();
+  // The decision runs through the onboarding / farm / certificate workflows (history, concurrency,
+  // activation); this endpoint keeps the existing admin screen working unchanged.
+  const result = await legacyDecision(adminId, farmerId, input);
   const label = `${farmer.user?.name ?? 'Farmer'} (farmer)`;
-  if (input.profile) {
-    farmer.profileStatus = input.profile;
-    farmer.profileReviewNote = input.note;
-    farmer.profileReviewedAt = now;
-    await audit(adminId, `farmer.profile.${input.profile}`, { type: 'farmer', id: farmer._id, label }, input.note);
-  }
+  if (input.profile) await audit(adminId, `farmer.profile.${input.profile}`, { type: 'farmer', id: farmer._id, label }, input.note);
   if (input.organic) {
-    farmer.organicCertification.status = input.organic;
-    farmer.organicCertification.reviewNote = input.note;
-    farmer.organicCertification.reviewedAt = now;
-    await audit(adminId, `farmer.organic.${input.organic}`, { type: 'farmer', id: farmer._id, label }, input.note, { certificateNumber: farmer.organicCertification.certificateNumber, issuer: farmer.organicCertification.issuer });
+    await audit(adminId, `farmer.organic.${input.organic}`, { type: 'farmer', id: farmer._id, label }, input.note, {
+      certificateNumber: farmer.organicCertification.certificateNumber,
+      issuer: farmer.organicCertification.issuer,
+    });
   }
-  await farmer.save();
-  // Organic badges, ranking and visibility depend on these decisions.
-  void invalidateRecommendations();
-  return { id: String(farmer._id), profileStatus: farmer.profileStatus, organicStatus: farmer.organicCertification.status };
+  return result;
 }
 
 // ─── Orders & transactions ──────────────────────────────────────────────────

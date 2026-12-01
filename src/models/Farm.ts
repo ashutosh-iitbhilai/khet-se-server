@@ -1,5 +1,7 @@
 import { Schema, model, type HydratedDocument, type Types } from 'mongoose';
 import { jsonTransform, pointSchema, type GeoPoint } from './common';
+import { workflowField, type WorkflowState } from '../core/workflow';
+import { farmVerificationWorkflow, type FarmState } from '../modules/farmer-onboarding/definitions';
 
 export interface IFarm {
   farmer: Types.ObjectId;
@@ -20,7 +22,10 @@ export interface IFarm {
   deliveryRadiusKm: number;
   deliveryAvailable: boolean;
   pickupAvailable: boolean;
+  /** Farmer's own open/closed switch. */
   isActive: boolean;
+  /** Verification state machine. Only ACTIVE farms are shown to customers. */
+  workflow: WorkflowState<FarmState>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -51,6 +56,7 @@ const farmSchema = new Schema<IFarm>(
     deliveryAvailable: { type: Boolean, default: true },
     pickupAvailable: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },
+    workflow: workflowField(farmVerificationWorkflow),
   },
   { timestamps: true, toJSON: jsonTransform },
 );
@@ -58,5 +64,6 @@ const farmSchema = new Schema<IFarm>(
 // Core geo index — powers $geoNear farm discovery; open/delivering filters use the index keys.
 farmSchema.index({ location: '2dsphere', isActive: 1, deliveryAvailable: 1 });
 farmSchema.index({ city: 1, isActive: 1, deliveryAvailable: 1 });
+farmSchema.index({ 'workflow.state': 1, updatedAt: 1 });
 
 export const Farm = model<IFarm>('Farm', farmSchema);

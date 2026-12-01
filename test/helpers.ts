@@ -48,7 +48,20 @@ export async function registerUser(role: 'customer' | 'farmer' | 'delivery', ove
 export const RAIPUR = { lng: 81.6296, lat: 21.2514 };
 
 /** Farmer + farm at a point. `km` is a rough offset east of central Raipur. */
-export async function createFarm(opts: { name?: string; lng?: number; lat?: number; radiusKm?: number } = {}) {
+/**
+ * Puts a farmer and their farms straight into the ACTIVE (verified) state — a test shortcut for
+ * the full onboarding + review flow, which has its own tests (onboarding.test.ts).
+ */
+export async function activateFarmer(farmerId: string) {
+  const { OnboardingApplication } = await import('../src/core/onboarding');
+  const { syncFarmer } = await import('../src/modules/farmer-onboarding');
+  const { Farm } = await import('../src/models/Farm');
+  await OnboardingApplication.updateOne({ 'subject.id': farmerId }, { $set: { 'workflow.state': 'ACTIVE' }, $inc: { 'workflow.version': 1 } });
+  await Farm.updateMany({ farmer: farmerId }, { $set: { 'workflow.state': 'ACTIVE' }, $inc: { 'workflow.version': 1 } });
+  await syncFarmer(farmerId);
+}
+
+export async function createFarm(opts: { name?: string; lng?: number; lat?: number; radiusKm?: number; approved?: boolean } = {}) {
   const farmer = await registerUser('farmer');
   const res = await http()
     .post('/api/farms')
@@ -62,7 +75,9 @@ export async function createFarm(opts: { name?: string; lng?: number; lat?: numb
     });
   if (res.status !== 201) throw new Error(`farm failed: ${res.status} ${JSON.stringify(res.body)}`);
   const me = await http().get('/api/farmers/me').set(auth(farmer.token));
-  return { token: farmer.token, farmId: res.body.data.farm.id as string, farmerId: me.body.data.farmer.id as string };
+  const farmerId = me.body.data.farmer.id as string;
+  if (opts.approved !== false) await activateFarmer(farmerId);
+  return { token: farmer.token, farmId: res.body.data.farm.id as string, farmerId };
 }
 
 export async function productId(slug: string) {
@@ -120,3 +135,36 @@ export async function placeOrder(
 /** km offset → degrees near 21°N (good enough for placing test farms). */
 export const eastKm = (km: number) => RAIPUR.lng + km / 103.9;
 export const northKm = (km: number) => RAIPUR.lat + km / 110.6;
+
+/** An admin account, logged in. */
+export async function createAdmin() {
+  const bcrypt = (await import('bcryptjs')).default;
+  const { User } = await import('../src/models/User');
+  const phone = uniquePhone();
+  await User.create({ name: 'Ops Admin', phone, role: 'admin', status: 'active', passwordHash: await bcrypt.hash('admin-pass-123', 10) });
+  const res = await http().post('/api/auth/login').send({ identifier: phone, password: 'admin-pass-123' });
+  return { token: res.body.data.token as string, id: res.body.data.user.id as string };
+}
+
+/** A photo URL on an allowed image host (farms need at least one photo to apply). */
+export const FARM_PHOTO = 'https://res.cloudinary.com/demo/image/upload/sample.jpg';
+
+/** Completes and submits a farmer's onboarding application (the farm must already exist). */
+export async function submitApplication(token: string, certification: Record<string, unknown> = { claimsOrganic: false }) {
+  const { Farm } = await import('../src/models/Farm');
+  const me = await http().get('/api/onboarding/me').set(auth(token));
+  const appId = me.body.data.application.id as string;
+  for (const f of me.body.data.farms as { id: string }[]) await Farm.updateOne({ _id: f.id }, { $set: { images: [FARM_PHOTO] } });
+  const steps: [string, Record<string, unknown>][] = [
+    ['personal', { bio: 'We grow vegetables without chemicals.', experienceYears: 10, addressLine: 'House 1, Testgaon', district: 'Raipur', pincode: '492001', idType: 'aadhaar', idLast4: '1234', idDocument: 'https://example.org/id.jpg' }],
+    ['farm', {}],
+    ['certification', certification],
+  ];
+  for (const [step, body] of steps) {
+    const r = await http().patch(`/api/onboarding/${appId}/steps/${step}`).set(auth(token)).send(body);
+    if (r.status !== 200) throw new Error(`step ${step} failed: ${r.status} ${JSON.stringify(r.body)}`);
+  }
+  const r = await http().post(`/api/onboarding/${appId}/submit`).set(auth(token)).send({});
+  if (r.status !== 200) throw new Error(`submit failed: ${r.status} ${JSON.stringify(r.body)}`);
+  return appId;
+}

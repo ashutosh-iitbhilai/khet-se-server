@@ -3,6 +3,7 @@
  * and whether each farm delivers to the address. Used both to show the checkout summary
  * and (strictly) when placing the order — the client's prices are never trusted.
  */
+import { farmVisible, farmerVisible } from '../visibility';
 import { Types } from 'mongoose';
 import { notSellableReason } from '../recommendation/sellable';
 import { Inventory } from '../../models/Inventory';
@@ -78,9 +79,9 @@ export async function buildQuote(lines: QuoteLine[], at: { lng: number; lat: num
   // Distances from the address to every farm involved, computed by MongoDB.
   const farmIds = [...new Set(listings.map((l) => String(l.farm)))].map((id) => new Types.ObjectId(id));
   const farms = farmIds.length
-    ? await Farm.aggregate<{ _id: Types.ObjectId; name: string; farmer: Types.ObjectId; isActive: boolean; deliveryAvailable: boolean; deliveryRadiusKm: number; distance: number }>([
+    ? await Farm.aggregate<{ _id: Types.ObjectId; name: string; farmer: Types.ObjectId; isActive: boolean; workflow?: { state?: string }; deliveryAvailable: boolean; deliveryRadiusKm: number; distance: number }>([
         { $geoNear: { near: toPoint(at.lng, at.lat), key: 'location', distanceField: 'distance', spherical: true, query: { _id: { $in: farmIds } } } },
-        { $project: { name: 1, farmer: 1, isActive: 1, deliveryAvailable: 1, deliveryRadiusKm: 1, distance: 1 } },
+        { $project: { name: 1, farmer: 1, isActive: 1, workflow: 1, deliveryAvailable: 1, deliveryRadiusKm: 1, distance: 1 } },
       ])
     : [];
   const farmById = new Map(farms.map((f) => [String(f._id), f]));
@@ -98,7 +99,7 @@ export async function buildQuote(lines: QuoteLine[], at: { lng: number; lat: num
     const farmer = l ? farmerById.get(String(l.farmer)) : undefined;
     const name = l?.productName ?? 'This product';
 
-    if (!l || !l.isActive || !l.product?.isActive || !farm?.isActive || farmer?.user?.status !== 'active' || farmer.profileStatus === 'rejected') {
+    if (!l || !l.isActive || !l.product?.isActive || !farm || !farmVisible(farm) || farmer?.user?.status !== 'active' || !farmerVisible(farmer)) {
       issues.push({ listing: line.listing, code: 'UNAVAILABLE', message: `${name} is no longer available` });
       continue;
     }

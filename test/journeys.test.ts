@@ -5,7 +5,7 @@
  */
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { app, auth, eastKm, http, northKm, productId, RAIPUR, useDatabase } from './helpers';
+import { app, auth, createAdmin, eastKm, FARM_PHOTO, http, northKm, productId, RAIPUR, useDatabase } from './helpers';
 import { testOutbox } from '../src/services/email.service';
 
 useDatabase();
@@ -25,38 +25,85 @@ const story: {
 } = {};
 
 describe('journey: farmer gets ready to sell', () => {
-  it('signs up, describes the farm, lists produce and sees it go live', async () => {
+  it('signs up, completes the onboarding application, is reviewed, and goes live', async () => {
     const reg = ok(await http().post('/api/auth/register').send({ name: 'Meena Patel', email: 'meena@journey.test', phone: '9812300001', password: 'kheti2026', role: 'farmer' }), 201);
     const token = reg.body.data.token as string;
     expect(reg.body.data.user.role).toBe('farmer');
 
-    // Dashboard guides onboarding: nothing set up yet.
+    // Dashboard guides onboarding: nothing set up yet, application in draft.
     const first = ok(await http().get('/api/farmers/me/overview').set(auth(token)));
-    expect(first.body.data).toMatchObject({ farmCount: 0, profileComplete: false });
+    expect(first.body.data).toMatchObject({ farmCount: 0, profileComplete: false, profileStatus: 'unsubmitted' });
+    const start = ok(await http().get('/api/onboarding/me').set(auth(token)));
+    const appId = start.body.data.application.id as string;
+    expect(start.body.data.application).toMatchObject({ state: 'DRAFT', editable: true, readyToSubmit: false });
+    expect(start.body.data.application.reference).toMatch(/^KSF-\d{4}-[2-9A-Z]{6}$/);
 
-    ok(await http().post('/api/farmers/profile').set(auth(token)).send({ bio: 'Chemical-free vegetables from our family farm.', experienceYears: 12, languages: ['Hindi'], practices: ['vermicompost'] }), 201);
+    // Step 1: about the farmer (auto-saved as a draft, then completed).
+    ok(await http().patch(`/api/onboarding/${appId}/steps/personal?mode=draft`).set(auth(token)).send({ bio: 'Chemical-free vegetables from our family farm.' }));
+    ok(
+      await http().patch(`/api/onboarding/${appId}/steps/personal`).set(auth(token)).send({
+        experienceYears: 12, languages: ['Hindi'], practices: ['vermicompost'], addressLine: 'House 12, Saddu', district: 'Raipur', pincode: '492014',
+        idType: 'voter-id', idLast4: 'K7Q2', idDocument: 'https://example.org/meena-voter-id.jpg',
+      }),
+    );
+    // Step 2: the farm (its own entity, with its own verification).
     const farm = ok(
       await http().post('/api/farms').set(auth(token)).send({
-        name: 'Meena Organic Bagicha',
-        city: 'Raipur',
+        name: 'Meena Organic Bagicha', city: 'Raipur',
         address: { line1: 'Behind the panchayat', village: 'Saddu', state: 'Chhattisgarh', pincode: '492014' },
-        location: FARM,
-        deliveryRadiusKm: 12,
+        location: FARM, deliveryRadiusKm: 12, images: [FARM_PHOTO],
       }),
       201,
     );
+    ok(await http().patch(`/api/onboarding/${appId}/steps/farm`).set(auth(token)).send({}));
+    // Step 3: no organic certificate.
+    ok(await http().patch(`/api/onboarding/${appId}/steps/certification`).set(auth(token)).send({ claimsOrganic: false }));
+
+    // Produce can be prepared before approval but is not shown to anyone yet.
     const listing = ok(
-      await http()
-        .post('/api/inventory')
-        .set(auth(token))
+      await http().post('/api/inventory').set(auth(token))
         .send({ product: await productId('spinach'), price: 30, unit: 'bunch', quantityAvailable: 40, harvestDate: new Date().toISOString().slice(0, 10) }),
       201,
     );
+    const listingId = listing.body.data.item.id as string;
+    const shown = async () => ok(await http().get(`/api/inventory?lng=${HOME.lng}&lat=${HOME.lat}`)).body.data.map((l: { id: string }) => l.id);
+    expect(await shown()).not.toContain(listingId);
 
-    // The listing is live for nearby customers straight away.
+    // Submit (a double tap with the same key is replayed, not submitted twice).
+    const key = { 'Idempotency-Key': 'journey-onboarding-submit-1' };
+    const submitted = ok(await http().post(`/api/onboarding/${appId}/submit`).set({ ...auth(token), ...key }).send({}));
+    expect(submitted.body.data.application.state).toBe('SUBMITTED');
+    const replay = ok(await http().post(`/api/onboarding/${appId}/submit`).set({ ...auth(token), ...key }).send({}));
+    expect(replay.headers['idempotent-replay']).toBe('true');
+    expect((await http().patch(`/api/onboarding/${appId}/steps/personal`).set(auth(token)).send({ experienceYears: 13 })).status).toBe(409); // locked while reviewed
+    expect(await shown()).not.toContain(listingId);
+
+    // A reviewer works the queue: application and farm are separate cases.
+    const admin = await createAdmin();
+    const A = auth(admin.token);
+    const queue = ok(await http().get('/api/verification/cases').set(A)).body.data as { id: string; subject: { type: string; id: string } }[];
+    const appCase = queue.find((c) => c.subject.type === 'onboardingApplication' && c.subject.id === appId)!;
+    const farmCase = queue.find((c) => c.subject.type === 'farm' && c.subject.id === farm.body.data.farm.id)!;
+    expect(appCase && farmCase).toBeTruthy();
+    const claimed = ok(await http().post(`/api/verification/cases/${appCase.id}/assign`).set(A).send({}));
+    expect(claimed.body.data.subject.state).toBe('UNDER_REVIEW');
+    expect(claimed.body.data.details.applicant.name).toBe('Meena Patel');
+    expect(claimed.body.data.actions.map((a: { action: string }) => a.action)).toEqual(expect.arrayContaining(['approve', 'reject', 'request_info']));
+    ok(await http().post(`/api/verification/cases/${appCase.id}/decision`).set(A).send({ action: 'approve', expectedVersion: claimed.body.data.subject.version }));
+    // Approved, but not live until a farm is verified.
+    expect(ok(await http().get('/api/onboarding/me').set(auth(token))).body.data.application.state).toBe('APPROVED');
+    expect(await shown()).not.toContain(listingId);
+    ok(await http().post(`/api/verification/cases/${farmCase.id}/decision`).set(A).send({ action: 'approve' }));
+
+    const live = ok(await http().get('/api/onboarding/me').set(auth(token))).body.data;
+    expect(live.application.state).toBe('ACTIVE');
+    expect(live.farms[0].state).toBe('ACTIVE');
+    expect(live.history.map((h: { to: string }) => h.to)).toEqual(['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'ACTIVE']);
+    expect(await shown()).toContain(listingId);
+
     const mine = ok(await http().get('/api/inventory/mine?status=active').set(auth(token)));
     expect(mine.body.data).toHaveLength(1);
-    story.farmer = { token, listing: listing.body.data.item.id, farmId: farm.body.data.farm.id };
+    story.farmer = { token, listing: listingId, farmId: farm.body.data.farm.id };
   });
 });
 

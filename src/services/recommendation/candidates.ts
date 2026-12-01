@@ -6,6 +6,7 @@
  * (catalogue from memory) and joined in code. On a city-sized dataset this replaced ~3,000
  * per-document $lookups per request with three batched reads — see `npm run bench`.
  */
+import { MARKETPLACE_FARM, MARKETPLACE_FARMER } from '../visibility';
 import { Types } from 'mongoose';
 import { Farm } from '../../models/Farm';
 import { Farmer } from '../../models/Farmer';
@@ -85,11 +86,11 @@ const LISTING_FIELDS = {
 
 const unique = (ids: Types.ObjectId[]) => [...new Set(ids.map(String))].map((id) => new Types.ObjectId(id));
 
-/** Active farmers (active user account, profile not rejected by an admin), optionally organic-verified only. */
+/** Visible farmers (active user account, onboarding ACTIVE), optionally organic-verified only. */
 async function activeFarmers(ids: Types.ObjectId[], organicOnly?: boolean): Promise<Map<string, FarmerDoc>> {
   if (!ids.length) return new Map();
   const rows = await Farmer.find(
-    { _id: { $in: ids }, profileStatus: { $ne: 'rejected' }, ...(organicOnly ? { 'organicCertification.status': 'verified' } : {}) },
+    { _id: { $in: ids }, ...MARKETPLACE_FARMER, ...(organicOnly ? { 'organicCertification.status': 'verified' } : {}) },
     'user ratingAvg ratingCount profileStatus experienceYears organicCertification.status',
   )
     .populate<{ user: { name: string; status: string } | null }>('user', 'name status')
@@ -121,7 +122,7 @@ export async function fetchListingCandidates(lng: number, lat: number, radiusKm:
 
   const [farms, farmers, catalogue] = await Promise.all([
     Farm.find(
-      { _id: { $in: unique(rows.map((r) => r.farm)) }, isActive: true, deliveryAvailable: true },
+      { _id: { $in: unique(rows.map((r) => r.farm)) }, ...MARKETPLACE_FARM, deliveryAvailable: true },
       { name: 1, images: { $slice: 1 }, 'address.village': 1, 'address.district': 1, deliveryRadiusKm: 1, pickupAvailable: 1 },
     ).lean<RawListing['farmDoc'][]>(),
     activeFarmers(unique(rows.map((r) => r.farmer)), q.organic),
@@ -151,7 +152,7 @@ export async function fetchFarmCandidates(lng: number, lat: number, radiusKm: nu
         distanceField: 'distance',
         maxDistance: radiusKm * 1000,
         spherical: true,
-        query: { isActive: true, deliveryAvailable: true },
+        query: { ...MARKETPLACE_FARM, deliveryAvailable: true },
       },
     },
     { $match: { $expr: { $lte: ['$distance', { $multiply: ['$deliveryRadiusKm', 1000] }] } } },

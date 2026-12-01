@@ -7,6 +7,7 @@ import { expireUnacceptedGroups, expireUnpaidOrders } from '../services/order/or
 import { reconcilePendingPayments } from '../services/payments/payment.service';
 import { findReservationDrift } from '../services/order/reservation-audit.service';
 import { logger } from '../utils/logger';
+import { expireCertificates } from '../modules/farmer-onboarding';
 
 interface Job {
   name: string;
@@ -39,6 +40,15 @@ const JOBS: Job[] = [
     run: async () => {
       const drift = await findReservationDrift();
       if (drift.length) logger.warn(`Reserved stock is out of step with open orders on ${drift.length} listing(s); run reservations:check`, drift.slice(0, 5));
+    },
+  },
+  {
+    // Organic badges must drop the moment a certificate's validity ends.
+    name: 'expire-certificates',
+    everyMs: 60 * 60_000,
+    run: async () => {
+      const n = await expireCertificates();
+      if (n) logger.info(`Marked ${n} organic certificate(s) as expired`);
     },
   },
   {

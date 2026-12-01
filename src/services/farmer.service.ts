@@ -6,14 +6,18 @@ import { ApiError } from '../utils/ApiError';
 import { invalidateRecommendations } from '../config/cache';
 import { Order } from '../models/Order';
 import type { ProfileInput } from '../validators/farmer.validator';
+import { ensureApplicationForFarmer, legacyCertificate } from '../modules/farmer-onboarding';
 
 /** Creates the farmer profile shell when a farmer account registers. Idempotent. */
 export async function ensureFarmerForUser(userId: string | Types.ObjectId): Promise<FarmerDocument> {
-  return Farmer.findOneAndUpdate(
+  const farmer = (await Farmer.findOneAndUpdate(
     { user: userId },
     { $setOnInsert: { user: userId } },
     { upsert: true, new: true, setDefaultsOnInsert: true },
-  ) as Promise<FarmerDocument>;
+  )) as FarmerDocument;
+  // Every farmer has an onboarding application (a draft until submitted).
+  await ensureApplicationForFarmer(farmer);
+  return farmer;
 }
 
 /** Resolves the Farmer document for an authenticated farmer user. */
@@ -35,26 +39,23 @@ export async function upsertProfile(userId: string, input: ProfileInput) {
   if (input.bio !== undefined) farmer.bio = input.bio;
   if (input.experienceYears !== undefined) farmer.experienceYears = input.experienceYears;
   if (input.languages) farmer.languages = input.languages;
-  if (input.practices) farmer.practices = input.practices;
 
-  if (input.organicCertification) {
-    const current = farmer.organicCertification;
-    const changed =
-      current.certificateNumber !== input.organicCertification.certificateNumber ||
-      current.issuer !== input.organicCertification.issuer ||
-      current.documentUrl !== input.organicCertification.documentUrl;
-
-    farmer.organicCertification = {
-      ...input.organicCertification,
-      // Any change to certificate details sends it back for admin review.
-      status: changed || current.status === 'unsubmitted' ? 'pending' : current.status,
-      reviewNote: changed ? undefined : current.reviewNote,
-    };
-  }
-
+  // `certified-organic` is shown only through a verified certificate, never self-declared.
+  if (input.practices) farmer.practices = input.practices.filter((p) => p !== 'certified-organic');
   await farmer.save();
+
+  // Certificates have their own verification workflow (any change, including the validity
+  // date, goes back to review; an empty number removes it).
+  if ('organicCertification' in input) {
+    const c = input.organicCertification;
+    const cur = farmer.organicCertification;
+    const same =
+      c && cur.status !== 'unsubmitted' && c.certificateNumber === cur.certificateNumber && c.issuer === cur.issuer &&
+      c.documentUrl === cur.documentUrl && String(c.validUntil ?? '') === String(cur.validUntil ?? '');
+    if (!same) await legacyCertificate(userId, c ?? null);
+  }
   void invalidateRecommendations();
-  return farmer;
+  return Farmer.findById(farmer._id);
 }
 
 /** Numbers for the farmer dashboard overview. */

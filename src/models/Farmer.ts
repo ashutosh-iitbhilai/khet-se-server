@@ -19,12 +19,18 @@ export interface IFarmer {
   experienceYears?: number;
   languages: string[];
   practices: (typeof FARMING_PRACTICES)[number][];
-  /** Identity / profile verification by an admin. Rejected farmers are hidden from the marketplace. */
+  /**
+   * Onboarding state (mirror of the farmer's onboarding application workflow, kept in sync in the
+   * same transaction). Only ACTIVE farmers are shown to customers.
+   */
+  onboardingState: string;
+  /** Legacy summary of `onboardingState` for existing screens: unsubmitted / pending / verified / rejected. */
   profileStatus: VerificationStatus;
   /** Admin's note on the last profile decision (shown to the farmer). */
   profileReviewNote?: string;
   profileReviewedAt?: Date;
   /** Organic certification claim — verified separately from the profile. */
+  /** Legacy summary of the farmer's organic Certificate (see modules/farmer-onboarding). */
   organicCertification: {
     status: VerificationStatus;
     certificateNumber?: string;
@@ -49,7 +55,8 @@ const farmerSchema = new Schema<IFarmer>(
     experienceYears: { type: Number, min: 0, max: 80 },
     languages: { type: [String], default: [] },
     practices: { type: [String], enum: FARMING_PRACTICES, default: [] },
-    profileStatus: { type: String, enum: VERIFICATION_STATUSES, default: 'pending', index: true },
+    onboardingState: { type: String, default: 'DRAFT', index: true },
+    profileStatus: { type: String, enum: VERIFICATION_STATUSES, default: 'unsubmitted', index: true },
     profileReviewNote: { type: String, trim: true, maxlength: 500 },
     profileReviewedAt: Date,
     organicCertification: {

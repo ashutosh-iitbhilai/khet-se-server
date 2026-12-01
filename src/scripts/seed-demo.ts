@@ -263,6 +263,9 @@ async function seed() {
       listings++;
     }
   }
+  // Demo farmers are inserted as verified: put them (and their farms) on the verification workflows.
+  const { migrateWorkflows } = await import('../modules/farmer-onboarding/migrate');
+  await migrateWorkflows((m) => logger.info(m));
   logger.info(`Demo data ready: ${FARMS.length} farms, ${listings} listings around Raipur and Bhilai–Durg`);
   if (process.env.DEMO_PASSWORD) logger.info(`Demo farmers can log in as <key>@${DOMAIN} with DEMO_PASSWORD`);
 }

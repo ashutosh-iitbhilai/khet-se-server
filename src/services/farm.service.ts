@@ -5,6 +5,7 @@ import { ApiError } from '../utils/ApiError';
 import { invalidateRecommendations } from '../config/cache';
 import { requireFarmer } from './farmer.service';
 import type { FarmInput } from '../validators/farm.validator';
+import { onFarmCreated, onFarmMoved } from '../modules/farmer-onboarding';
 
 /** A farmer may run several farms; keep it bounded. */
 const MAX_FARMS_PER_FARMER = 5;
@@ -30,6 +31,8 @@ export async function create(userId: string, input: FarmInput) {
 
   const { location, ...rest } = input;
   const farm = await Farm.create({ ...rest, farmer: farmer._id, location: toPoint(location.lng, location.lat) });
+  // New farms start PENDING verification; they open a review case if the farmer has applied.
+  await onFarmCreated(farm._id);
   void invalidateRecommendations();
   return farm;
 }
@@ -37,7 +40,7 @@ export async function create(userId: string, input: FarmInput) {
 export async function update(userId: string, farmId: string, input: Partial<FarmInput>) {
   const farm = await getOwned(userId, farmId);
   const { location, address, ...rest } = input;
-
+  const before = farm.location ? { coordinates: [...farm.location.coordinates] as [number, number] } : undefined;
   farm.set(rest);
   if (address) farm.set('address', { ...farm.toObject().address, ...address });
   if (location) farm.location = toPoint(location.lng, location.lat);
@@ -47,6 +50,8 @@ export async function update(userId: string, farmId: string, input: Partial<Farm
   if (location || input.city) {
     await Inventory.updateMany({ farm: farm._id }, { $set: { farmLocation: farm.location, city: farm.city } });
   }
+  // A verified farm that moves noticeably is verified again.
+  if (location && before) await onFarmMoved(farm._id, before, farm.location);
   // Pausing a farm hides its listings; re-activating does not auto-publish them.
   if (input.isActive === false) {
     await Inventory.updateMany({ farm: farm._id }, { $set: { isActive: false } });

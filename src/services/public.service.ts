@@ -2,6 +2,7 @@
  * Public read models: a single listing page and a farmer's profile page.
  * Distances, when a customer location is given, come from MongoDB $geoNear.
  */
+import { MARKETPLACE_FARM, farmerVisible } from './visibility';
 import { Types } from 'mongoose';
 import { isSellable, sellableFilter } from './recommendation/sellable';
 import { activeCatalogue } from './catalogue.cache';
@@ -23,7 +24,7 @@ type At = { lng: number; lat: number } | undefined;
 
 /** Active farms of one farmer, nearest first when a location is known. */
 async function farmsOf(farmerId: Types.ObjectId, at: At): Promise<FarmSource[]> {
-  if (!at) return Farm.find({ farmer: farmerId, isActive: true }).sort({ createdAt: 1 }).lean<FarmSource[]>();
+  if (!at) return Farm.find({ farmer: farmerId, ...MARKETPLACE_FARM }).sort({ createdAt: 1 }).lean<FarmSource[]>();
   return Farm.aggregate<FarmSource>([
     {
       $geoNear: {
@@ -31,13 +32,13 @@ async function farmsOf(farmerId: Types.ObjectId, at: At): Promise<FarmSource[]> 
         key: 'location',
         distanceField: 'distance',
         spherical: true,
-        query: { farmer: farmerId, isActive: true },
+        query: { farmer: farmerId, ...MARKETPLACE_FARM },
       },
     },
   ]);
 }
 
-const FARMER_FIELDS = 'ratingAvg ratingCount profileStatus experienceYears organicCertification.status organicCertification.issuer user';
+const FARMER_FIELDS = 'ratingAvg ratingCount profileStatus onboardingState experienceYears organicCertification.status organicCertification.issuer user';
 
 export async function listingDetail(id: string, at: At) {
   const item = await Inventory.findOne({ _id: id, isActive: true, quantityAvailable: { $gt: 0 } })
@@ -51,7 +52,7 @@ export async function listingDetail(id: string, at: At) {
     farmsOf(item.farmer as Types.ObjectId, at),
   ]);
   const farm = farms.find((f) => String(f._id) === String(item.farm));
-  if (!farm || !farmer || farmer.user?.status !== 'active' || farmer.profileStatus === 'rejected') throw ApiError.notFound('This product is no longer available');
+  if (!farm || !farmer || farmer.user?.status !== 'active' || !farmerVisible(farmer)) throw ApiError.notFound('This product is no longer available');
 
   const pf = publicFarm(farm);
   const summary = publicFarmerSummary(farmer as unknown as FarmerSource);
@@ -74,7 +75,7 @@ export async function farmerProfile(farmerId: string, at: At) {
   const farmer = await Farmer.findById(farmerId)
     .populate<{ user: { name: string; status: string } }>('user', 'name status')
     .lean();
-  if (!farmer || farmer.user?.status !== 'active' || farmer.profileStatus === 'rejected') throw ApiError.notFound('Farmer not found');
+  if (!farmer || farmer.user?.status !== 'active' || !farmerVisible(farmer)) throw ApiError.notFound('Farmer not found');
 
   const farms = (await farmsOf(farmer._id, at)).map(publicFarm);
   const farmById = new Map(farms.map((f) => [f.id, f]));
@@ -107,7 +108,8 @@ export async function farmerProfile(farmerId: string, at: At) {
       ...summary,
       bio: farmer.bio,
       languages: farmer.languages,
-      practices: farmer.practices,
+      // A certified-organic practice is shown only with a verified certificate.
+      practices: farmer.practices.filter((p) => p !== 'certified-organic' || summary.organicVerified),
       organicIssuer: summary.organicVerified ? farmer.organicCertification?.issuer : undefined,
       memberSince: farmer.createdAt,
     },

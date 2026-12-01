@@ -90,6 +90,12 @@ Every release, in this order:
    docker run --rm --env-file .env khet-se-api node dist/scripts/sync-indexes.js
    ```
    This creates new indexes and drops ones no schema declares, one collection at a time. Automatic index builds are off in production because they race between instances and deploys.
+
+   Then move existing farmers onto the verification workflows (idempotent; safe on every release):
+   ```bash
+   docker run --rm --env-file .env khet-se-api node dist/scripts/migrate-workflows.js   # or: npm run migrate:workflows:prod
+   ```
+   Verified farmers stay live; farmers still awaiting review are hidden until an admin approves them. **Run it before the new API serves traffic**, otherwise existing farmers are hidden until it runs. On the pm2 server, add both commands to `update.sh` after the build and before `pm2 reload`.
 4. **First deploy only:** load the catalogue (safe to re-run later):
    ```bash
    docker run --rm --env-file .env khet-se-api node dist/scripts/seed-catalogue.js

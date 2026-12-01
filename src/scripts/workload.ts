@@ -623,6 +623,7 @@ async function setup() {
       languages: ['Hindi'],
       practices: ['vermicompost'],
       profileStatus: 'verified',
+      onboardingState: 'ACTIVE',
       organicCertification: i % 3 === 0 ? { status: 'verified', certificateNumber: `LOAD-${i}`, issuer: 'Load test' } : { status: 'unsubmitted' },
       ratingAvg: +(3.5 + Math.random() * 1.5).toFixed(1),
       ratingCount: Math.floor(Math.random() * 120),
@@ -642,6 +643,7 @@ async function setup() {
         deliveryAvailable: true,
         pickupAvailable: false,
         isActive: true,
+        workflow: { state: 'ACTIVE', version: 0 },
       };
     }),
   );

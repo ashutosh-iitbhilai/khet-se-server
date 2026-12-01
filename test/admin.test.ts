@@ -1,20 +1,12 @@
-import bcrypt from 'bcryptjs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AdminAction } from '../src/models/AdminAction';
 import { Farmer } from '../src/models/Farmer';
 import { Inventory } from '../src/models/Inventory';
 import { Order } from '../src/models/Order';
 import { User } from '../src/models/User';
-import { addListing, auth, createCustomer, createFarm, http, placeOrder, quote, RAIPUR, registerUser, uniquePhone, useDatabase } from './helpers';
+import { addListing, submitApplication, auth, createAdmin, createCustomer, createFarm, http, placeOrder, quote, RAIPUR, registerUser, uniquePhone, useDatabase } from './helpers';
 
 useDatabase();
-
-async function createAdmin() {
-  const phone = uniquePhone();
-  await User.create({ name: 'Ops Admin', phone, role: 'admin', status: 'active', passwordHash: await bcrypt.hash('admin-pass-123', 10) });
-  const res = await http().post('/api/auth/login').send({ identifier: phone, password: 'admin-pass-123' });
-  return { token: res.body.data.token as string, id: res.body.data.user.id as string };
-}
 
 describe('admin console', () => {
   let admin: Awaited<ReturnType<typeof createAdmin>>;
@@ -40,10 +32,11 @@ describe('admin console', () => {
   it('overview counts people, verification work, orders and money', async () => {
     const c = await createCustomer();
     expect((await placeOrder(c.token, c.addressId, [{ listing, quantity: 2 }])).status).toBe(201);
+    await submitApplication((await createFarm({ approved: false })).token); // a farmer waiting for review
     const res = await http().get('/api/admin/overview').set(A());
     expect(res.body.data.users.farmers).toBeGreaterThanOrEqual(1);
     expect(res.body.data.users.customers).toBeGreaterThanOrEqual(1);
-    expect(res.body.data.verification.profilesPending).toBeGreaterThanOrEqual(1); // new farmers start pending
+    expect(res.body.data.verification.profilesPending).toBeGreaterThanOrEqual(1); // submitted applications wait for review
     expect(res.body.data.orders.today).toBeGreaterThanOrEqual(1);
     expect(res.body.data.money.codToCollect).toBeGreaterThan(0);
     expect(res.body.data.recentOrders[0]).toHaveProperty('orderNumber');
@@ -79,8 +72,12 @@ describe('admin console', () => {
   });
 
   it('verifies farmers: rejecting a profile needs a note and hides the farm; verifying brings it back', async () => {
-    const f = await createFarm({ name: 'Verification Farm' });
+    const f = await createFarm({ name: 'Verification Farm', approved: false });
     const item = await addListing(f.token, 'onion');
+    // Empty drafts never reach the queue; only submitted applications do.
+    expect((await http().get('/api/admin/verification?kind=all').set(A())).body.data.map((x: { id: string }) => x.id)).not.toContain(f.farmerId);
+    expect(await visible()).not.toContain(item); // not live before approval
+    await submitApplication(f.token);
     await http().put('/api/farmers/profile').set(auth(f.token)).send({ bio: 'Onions since 1998.', organicCertification: { certificateNumber: 'PGS-77', issuer: 'PGS-India' } }).expect(200);
 
     const queue = await http().get('/api/admin/verification?kind=all').set(A());

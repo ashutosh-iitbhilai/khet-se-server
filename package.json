@@ -19,6 +19,8 @@
     "test:watch": "vitest",
     "bench": "tsx src/scripts/bench.ts",
     "db:indexes": "tsx src/scripts/sync-indexes.ts",
+    "migrate:workflows": "tsx src/scripts/migrate-workflows.ts",
+    "migrate:workflows:prod": "node dist/scripts/migrate-workflows.js",
     "db:indexes:prod": "node dist/scripts/sync-indexes.js",
     "admin:create": "tsx src/scripts/create-admin.ts",
     "admin:create:prod": "node dist/scripts/create-admin.js",

@@ -124,15 +124,15 @@ async function main() {
   // ── Raw data ──
   const [products, farms, farmers, users, inv] = await Promise.all([
     Product.find({}, 'shelfLifeDays isActive').lean(),
-    Farm.find({}, 'farmer location deliveryRadiusKm isActive deliveryAvailable').lean(),
-    Farmer.find({}, 'user ratingAvg ratingCount profileStatus organicCertification.status').lean(),
+    Farm.find({}, 'farmer location deliveryRadiusKm isActive deliveryAvailable workflow.state').lean(),
+    Farmer.find({}, 'user ratingAvg ratingCount profileStatus onboardingState organicCertification.status').lean(),
     User.find({ role: 'farmer' }, 'status').lean(),
     Inventory.find({}).lean(),
   ]);
   const shelf = new Map(products.filter((p) => p.isActive).map((p) => [String(p._id), p.shelfLifeDays]));
   const userActive = new Map(users.map((u) => [String(u._id), u.status === 'active']));
-  const F = new Map<string, F>(farms.map((f) => [String(f._id), { id: String(f._id), farmer: String(f.farmer), loc: { lng: f.location.coordinates[0], lat: f.location.coordinates[1] }, radius: f.deliveryRadiusKm, active: f.isActive, delivery: f.deliveryAvailable }]));
-  const R = new Map<string, R>(farmers.map((f) => [String(f._id), { id: String(f._id), userActive: userActive.get(String(f.user)) ?? false, rating: f.ratingAvg, count: f.ratingCount, organic: f.organicCertification?.status === 'verified', rejected: f.profileStatus === 'rejected' }]));
+  const F = new Map<string, F>(farms.map((f) => [String(f._id), { id: String(f._id), farmer: String(f.farmer), loc: { lng: f.location.coordinates[0], lat: f.location.coordinates[1] }, radius: f.deliveryRadiusKm, active: f.isActive && f.workflow?.state === 'ACTIVE', delivery: f.deliveryAvailable }]));
+  const R = new Map<string, R>(farmers.map((f) => [String(f._id), { id: String(f._id), userActive: userActive.get(String(f.user)) ?? false, rating: f.ratingAvg, count: f.ratingCount, organic: f.organicCertification?.status === 'verified', rejected: f.onboardingState !== 'ACTIVE' }]));
   const Ls: L[] = inv
     .filter((l) => shelf.has(String(l.product)))
     .map((l) => ({

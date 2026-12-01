@@ -46,6 +46,7 @@ async function seed() {
     users.map((u) => ({
       user: u._id,
       profileStatus: 'verified',
+      onboardingState: 'ACTIVE',
       organicCertification: { status: Math.random() < 0.3 ? 'verified' : 'unsubmitted' },
       ratingAvg: Math.round(rand(3, 5) * 10) / 10,
       ratingCount: Math.floor(rand(0, 200)),
@@ -60,6 +61,7 @@ async function seed() {
         city: 'raipur',
         address: { line1: 'x', state: 'Chhattisgarh', pincode: '492001' },
         location: { type: 'Point', coordinates: [p.lng, p.lat] },
+        workflow: { state: 'ACTIVE', version: 0 },
         deliveryRadiusKm: Math.round(rand(5, 20)),
         isActive: Math.random() > 0.05,
         deliveryAvailable: true,
