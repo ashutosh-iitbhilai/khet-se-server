@@ -50,7 +50,7 @@ certificateRoutes.delete('/organic', asyncHandler(async (req, res) => void res.j
 const listSchema = z.object({
   query: z.object({
     status: z.enum(['OPEN', 'CLOSED']).default('OPEN'),
-    type: z.enum(['onboardingApplication', 'farm', 'certificate']).optional(),
+    type: z.enum(['onboardingApplication', 'farm', 'certificate', 'batch']).optional(),
     mine: z.coerce.boolean().optional(),
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(50).default(20),

@@ -1,5 +1,5 @@
 /**
- * Moves existing farmers, farms and organic certificates onto the onboarding / verification
+ * Moves existing farmers, farms, organic certificates and listings onto the workflows
  * workflows. Idempotent: safe to run on every deploy (after db:indexes).
  *
  *   npm run migrate:workflows          # dev (tsx)
@@ -9,9 +9,11 @@ async function main() {
   const { connectDatabase, disconnectDatabase } = await import('../config/db');
   const { logger } = await import('../utils/logger');
   const { migrateWorkflows } = await import('../modules/farmer-onboarding/migrate');
+  const { migrateListings } = await import('../modules/listings/migrate');
   await connectDatabase();
   try {
     await migrateWorkflows((m) => logger.info(m));
+    await migrateListings((m) => logger.info(m));
   } finally {
     await disconnectDatabase();
   }

@@ -8,6 +8,7 @@ import { reconcilePendingPayments } from '../services/payments/payment.service';
 import { findReservationDrift } from '../services/order/reservation-audit.service';
 import { logger } from '../utils/logger';
 import { expireCertificates } from '../modules/farmer-onboarding';
+import { expireBatches } from '../modules/listings';
 
 interface Job {
   name: string;
@@ -49,6 +50,15 @@ const JOBS: Job[] = [
     run: async () => {
       const n = await expireCertificates();
       if (n) logger.info(`Marked ${n} organic certificate(s) as expired`);
+    },
+  },
+  {
+    // Batches past their date leave sale; their listings move to the next in-date batch or expire.
+    name: 'expire-batches',
+    everyMs: 60 * 60_000,
+    run: async () => {
+      const n = await expireBatches();
+      if (n) logger.info(`Expired ${n} harvest batch(es)`);
     },
   },
   {

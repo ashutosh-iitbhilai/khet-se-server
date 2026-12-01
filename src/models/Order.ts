@@ -29,6 +29,9 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 export interface IOrderItem {
   inventory: Types.ObjectId;
+  /** Harvest batch on sale when the order was placed (traceability). */
+  batch?: Types.ObjectId;
+  batchCode?: string;
   product: Types.ObjectId;
   productName: string;
   image: string;
@@ -120,6 +123,8 @@ export type OrderDocument = HydratedDocument<IOrder>;
 const itemSchema = new Schema<IOrderItem>(
   {
     inventory: { type: Schema.Types.ObjectId, ref: 'Inventory', required: true },
+    batch: { type: Schema.Types.ObjectId, ref: 'ProductBatch' },
+    batchCode: String,
     product: { type: Schema.Types.ObjectId, ref: 'Product', required: true },
     productName: { type: String, required: true },
     image: { type: String, required: true },

@@ -1,6 +1,8 @@
 import { Schema, model, type HydratedDocument, type Types } from 'mongoose';
 import { jsonTransform, pointSchema, type GeoPoint } from './common';
 import { PRODUCT_TYPES, UNITS, type ProductType, type Unit } from './Product';
+import { workflowField, type WorkflowState } from '../core/workflow';
+import { listingWorkflow, type ListingState } from '../modules/listings/definitions';
 
 /**
  * A farmer's listing of a catalogue product at one farm: price, stock and freshness.
@@ -36,8 +38,20 @@ export interface IInventory {
 
   description?: string;
   images: string[];
+  /** Copied from the batch on sale; true only for a farmer with a verified organic certificate. */
   organicClaim: boolean;
+  /**
+   * Mirror of `workflow.state === 'PUBLISHED'`, kept in the same update. The geo indexes and the
+   * shared sellable rule filter on it, so discovery and checkout did not have to change.
+   */
   isActive: boolean;
+  /** Listing state machine (see modules/listings). */
+  workflow: WorkflowState<ListingState>;
+  /** The approved batch currently on sale; its dates are copied onto the listing. */
+  activeBatch?: Types.ObjectId;
+  activeBatchCode?: string;
+  /** Put the listing on sale as soon as a batch is approved (false after the farmer pauses it). */
+  autoPublish: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -70,8 +84,12 @@ const inventorySchema = new Schema<IInventory>(
 
     description: { type: String, trim: true, maxlength: 600 },
     images: { type: [String], default: [] },
-    organicClaim: { type: Boolean, default: true },
+    organicClaim: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },
+    workflow: workflowField(listingWorkflow),
+    activeBatch: { type: Schema.Types.ObjectId, ref: 'ProductBatch' },
+    activeBatchCode: String,
+    autoPublish: { type: Boolean, default: true },
   },
   { timestamps: true, toJSON: jsonTransform },
 );

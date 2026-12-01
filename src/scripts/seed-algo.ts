@@ -255,6 +255,8 @@ async function seed() {
   }
   const { migrateWorkflows } = await import('../modules/farmer-onboarding/migrate');
   await migrateWorkflows((m) => logger.info(m));
+  const { migrateListings } = await import('../modules/listings/migrate');
+  await migrateListings((m) => logger.info(m));
   await invalidateRecommendations();
   logger.info(`Algorithm test bed ready: ${ALGO_FARMS.length} farms (${listings} listings), ${customers.length} customers in Durg–Bhilai`);
   logger.info('Customers log in with mobile 9300000001… and DEMO_PASSWORD. Next: npm run algo:check');

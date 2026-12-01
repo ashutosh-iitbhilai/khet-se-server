@@ -11,6 +11,7 @@ import { geoRoutes, uploadRoutes, userRoutes } from './misc.routes';
 import deliveryRoutes from './delivery.routes';
 import adminRoutes from './admin.routes';
 import { onboardingRoutes, verificationRoutes, documentRoutes, certificateRoutes } from '../modules/farmer-onboarding';
+import { listingRoutes, batchRoutes } from '../modules/listings';
 
 const router = Router();
 
@@ -40,6 +41,8 @@ router.use('/onboarding', onboardingRoutes);
 router.use('/verification', verificationRoutes);
 router.use('/documents', documentRoutes);
 router.use('/certificates', certificateRoutes);
+router.use('/listings', listingRoutes);
+router.use('/batches', batchRoutes);
 // Later: reviews
 
 export default router;

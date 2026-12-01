@@ -78,6 +78,8 @@ export interface ListingSource {
   description?: string;
   images?: string[];
   organicClaim: boolean;
+  /** Traceability code of the harvest batch on sale. */
+  activeBatchCode?: string;
 }
 
 export function publicListing(
@@ -109,6 +111,7 @@ export function publicListing(
     description: l.description,
     images: l.images ?? [],
     organicClaim: l.organicClaim,
+    batchCode: l.activeBatchCode,
     farm,
     farmer,
     distanceKm,

@@ -28,12 +28,18 @@ Baseline: server `5582243`, client `ead15a4`, 138/138 backend tests.
 - [x] Tests: 12 new server tests (registration, resume, validation, request info, rejection and resubmission, suspension, concurrency, certificates, expiry, relocation, documents) and 3 client unit tests
 - [ ] Not verified: private upload against a live Cloudinary account (no keys on this server)
 
-## Phase 2: Listings and batches
-- [ ] `productBatches`; listing workflow; publication gate on an approved batch
-- [ ] Listing organic claim requires a verified certificate; default false
-- [ ] Revalidation rules on approved-batch edits
-- [ ] Guided listing UX: product, batch, photos, preview, draft
-- [ ] Tests: multiple batches, expiry, approved-batch edit, publication blocked
+## Phase 2: Listings and batches ✅ (see PHASE2_LISTINGS_BATCHES.md)
+- [x] `productBatches`; listing workflow; publication gate on an approved, in-date batch
+- [x] Listing organic claim requires a verified certificate; default false (migration cleared unbacked claims)
+- [x] Revalidation rules on approved-batch edits (critical fields, >50% quantity increase)
+- [x] Quality policy: self-declared with automated checks, or admin review per category (`QUALITY_REVIEW_CATEGORIES`)
+- [x] Batch expiry job; listings move to the next in-date batch or expire
+- [x] Order lines record the batch sold; batch code on the product page
+- [x] Legacy `/inventory` create/edit mapped onto batches and the workflow; farm pause goes through the workflow
+- [x] Guided listing UX: photos, gated organic switch, drafts, status panel, harvest batches, history, workflow filters, dashboard counts
+- [x] Fixed: the edit form overwrote stock changed by orders or harvests
+- [x] Tests: multiple batches, independent decisions, expiry, approved-batch edits, publication blocked, drafts, organic, traceability, migration
+- [ ] Per-batch stock allocation (first in, first out) at checkout: deferred
 
 ## Phase 3: Geo-quality engine
 - [ ] `core/geo` (distance, polygon, accuracy, risk) · `core/evidence` (private storage, sha256, versions)

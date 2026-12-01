@@ -26,6 +26,8 @@ export interface QuoteIssue {
 export interface QuoteItem {
   listing: string;
   inventory: Types.ObjectId;
+  batch?: Types.ObjectId;
+  batchCode?: string;
   product: Types.ObjectId;
   productName: string;
   image: string;
@@ -166,6 +168,8 @@ export async function buildQuote(lines: QuoteLine[], at: { lng: number; lat: num
     g.items.push({
       listing: line.listing,
       inventory: l._id as Types.ObjectId,
+      batch: l.activeBatch as Types.ObjectId | undefined,
+      batchCode: l.activeBatchCode,
       product: l.product._id,
       productName: l.productName,
       image: l.images?.[0] ?? l.product.image,

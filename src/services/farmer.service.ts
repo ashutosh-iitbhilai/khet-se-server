@@ -7,6 +7,8 @@ import { invalidateRecommendations } from '../config/cache';
 import { Order } from '../models/Order';
 import type { ProfileInput } from '../validators/farmer.validator';
 import { ensureApplicationForFarmer, legacyCertificate } from '../modules/farmer-onboarding';
+import { ProductBatch, batchSellableUntil } from '../modules/listings';
+import { Product } from '../models/Product';
 
 /** Creates the farmer profile shell when a farmer account registers. Idempotent. */
 export async function ensureFarmerForUser(userId: string | Types.ObjectId): Promise<FarmerDocument> {
@@ -98,6 +100,11 @@ export async function getOverview(userId: string) {
   ]);
 
   const s = stats[0] ?? { total: 0, active: 0, outOfStock: 0, lowStock: 0, inactive: 0 };
+  const [byState, expiringSoon] = await Promise.all([
+    Inventory.aggregate<{ _id: string; n: number }>([{ $match: { farmer: farmer._id } }, { $group: { _id: '$workflow.state', n: { $sum: 1 } } }]),
+    expiringBatches(farmer._id),
+  ]);
+  const count = (...states: string[]) => byState.filter((x) => states.includes(x._id)).reduce((a, x) => a + x.n, 0);
   return {
     profileComplete: Boolean(farmer.bio && farmer.bio.length >= 20),
     organicStatus: farmer.organicCertification.status,
@@ -106,9 +113,26 @@ export async function getOverview(userId: string) {
     organicReviewNote: farmer.organicCertification.reviewNote,
     farmCount,
     orders: { pending: pendingOrders, active: activeOrders },
-    listings: { total: s.total, active: s.active, outOfStock: s.outOfStock, lowStock: s.lowStock, inactive: s.inactive },
+    listings: {
+      total: s.total, active: s.active, outOfStock: s.outOfStock, lowStock: s.lowStock, inactive: s.inactive,
+      drafts: count('DRAFT'), inReview: count('SUBMITTED', 'VALIDATING', 'QUALITY_REVIEW'), needsAttention: count('ACTION_REQUIRED', 'REJECTED'), expired: count('EXPIRED'),
+    },
+    /** Batches on sale that leave sale within two days. */
+    expiringSoon,
   };
 }
 
 /** A listing is "low" when it can serve this many minimum orders or fewer. */
 export const LOW_STOCK_MULTIPLIER = 5;
+
+/** Approved batches of this farmer that stop being sellable within `days`. */
+async function expiringBatches(farmerId: Types.ObjectId, days = 2) {
+  const batches = await ProductBatch.find({ farmer: farmerId, 'workflow.state': 'APPROVED' }, 'listing product productType harvestDate expiryDate code').limit(500).lean();
+  if (!batches.length) return [];
+  const shelf = new Map((await Product.find({ _id: { $in: batches.map((b) => b.product) } }, 'shelfLifeDays name').lean()).map((p) => [String(p._id), p]));
+  const limit = Date.now() + days * 86_400_000;
+  return batches
+    .map((b) => ({ b, until: batchSellableUntil(b, shelf.get(String(b.product))?.shelfLifeDays ?? 0) }))
+    .filter((x) => x.until && x.until.getTime() > Date.now() && x.until.getTime() <= limit)
+    .map((x) => ({ listing: String(x.b.listing), code: x.b.code, product: shelf.get(String(x.b.product))?.name, until: x.until }));
+}

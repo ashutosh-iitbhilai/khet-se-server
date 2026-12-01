@@ -6,6 +6,7 @@ import { invalidateRecommendations } from '../config/cache';
 import { requireFarmer } from './farmer.service';
 import type { FarmInput } from '../validators/farm.validator';
 import { onFarmCreated, onFarmMoved } from '../modules/farmer-onboarding';
+import { pauseFarmListings } from '../modules/listings';
 
 /** A farmer may run several farms; keep it bounded. */
 const MAX_FARMS_PER_FARMER = 5;
@@ -53,9 +54,7 @@ export async function update(userId: string, farmId: string, input: Partial<Farm
   // A verified farm that moves noticeably is verified again.
   if (location && before) await onFarmMoved(farm._id, before, farm.location);
   // Pausing a farm hides its listings; re-activating does not auto-publish them.
-  if (input.isActive === false) {
-    await Inventory.updateMany({ farm: farm._id }, { $set: { isActive: false } });
-  }
+  if (input.isActive === false) await pauseFarmListings(farm._id);
   void invalidateRecommendations();
   return farm;
 }

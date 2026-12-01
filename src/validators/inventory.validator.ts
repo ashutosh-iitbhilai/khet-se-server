@@ -42,7 +42,7 @@ export const inventoryIdSchema = z.object({ params: idParams });
 
 export const listMyInventorySchema = z.object({
   query: z.object({
-    status: z.enum(['all', 'active', 'low', 'out', 'inactive']).default('all'),
+    status: z.enum(['all', 'active', 'low', 'out', 'inactive', 'draft', 'review', 'attention', 'expired']).default('all'),
     type: z.enum(['fresh', 'dry']).optional(),
     q: z.string().trim().max(60).optional(),
     ...pagination,

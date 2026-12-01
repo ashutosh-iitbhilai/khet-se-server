@@ -73,6 +73,14 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   REC_DEFAULT_RADIUS_KM: z.coerce.number().min(1).max(50).default(8),
   REC_MAX_RADIUS_KM: z.coerce.number().min(1).max(100).default(25),
+  /**
+   * Product categories whose harvest batches need an admin's quality approval before sale
+   * (comma-separated, or "all"). Others are self-declared and checked automatically.
+   */
+  QUALITY_REVIEW_CATEGORIES: z
+    .string()
+    .default('')
+    .transform((v) => v.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)),
   NOMINATIM_URL: z.string().url().default('https://nominatim.openstreetmap.org'),
   // Nominatim's usage policy requires an identifying User-Agent for your deployment.
   NOMINATIM_USER_AGENT: z.string().min(3).default('KhetSe/0.1 (development)'),

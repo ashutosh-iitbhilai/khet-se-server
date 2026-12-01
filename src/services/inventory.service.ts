@@ -1,4 +1,4 @@
-import type { FilterQuery } from 'mongoose';
+import type { FilterQuery, Types } from 'mongoose';
 import { Inventory, type IInventory, type InventoryDocument } from '../models/Inventory';
 import { Farm } from '../models/Farm';
 import { Product, type ProductDocument } from '../models/Product';
@@ -6,45 +6,22 @@ import { ApiError } from '../utils/ApiError';
 import { invalidateRecommendations } from '../config/cache';
 import { escapeRegex, pageMeta, skipFor } from '../utils/pagination';
 import { requireFarmer, LOW_STOCK_MULTIPLIER } from './farmer.service';
+import { afterLegacyCreate, afterLegacyUpdate, assertOrganicAllowed, batchDateErrors } from '../modules/listings';
 import type {
   InventoryInput,
   InventoryUpdate,
   ListMyInventoryQuery,
 } from '../validators/inventory.validator';
 
-const DAY = 24 * 60 * 60 * 1000;
-const MAX_HARVEST_AGE_DAYS = 60;
-
-const startOfToday = () => {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-};
 
 type DateFields = Pick<IInventory, 'harvestDate' | 'processedDate' | 'expiryDate' | 'unit' | 'packSizeGrams'>;
 
-/** Business rules that differ between fresh and dry produce. */
+/** Business rules that differ between fresh and dry produce (the batch rules, plus packet weight). */
 function assertTypeRules(type: ProductDocument['type'], v: DateFields) {
-  const endOfToday = new Date(startOfToday().getTime() + DAY - 1);
-  const details: { field: string; message: string }[] = [];
-
-  if (type === 'fresh') {
-    if (!v.harvestDate) details.push({ field: 'harvestDate', message: 'Harvest date is required for fresh produce' });
-    else if (v.harvestDate > endOfToday) details.push({ field: 'harvestDate', message: 'Harvest date cannot be in the future' });
-    else if (v.harvestDate.getTime() < startOfToday().getTime() - MAX_HARVEST_AGE_DAYS * DAY)
-      details.push({ field: 'harvestDate', message: `Harvest date must be within the last ${MAX_HARVEST_AGE_DAYS} days` });
-  } else {
-    if (!v.processedDate) details.push({ field: 'processedDate', message: 'Processing date is required for dry products' });
-    else if (v.processedDate > endOfToday) details.push({ field: 'processedDate', message: 'Processing date cannot be in the future' });
-    if (!v.expiryDate) details.push({ field: 'expiryDate', message: 'Expiry date is required for dry products' });
-    else if (v.expiryDate <= startOfToday()) details.push({ field: 'expiryDate', message: 'Expiry date must be in the future' });
-    else if (v.processedDate && v.expiryDate <= v.processedDate)
-      details.push({ field: 'expiryDate', message: 'Expiry date must be after the processing date' });
-  }
+  const details = batchDateErrors(type, v);
   if (v.unit === 'packet' && !v.packSizeGrams) {
     details.push({ field: 'packSizeGrams', message: 'Enter the packet weight in grams' });
   }
-
   if (details.length) throw ApiError.badRequest('Please check the highlighted fields', details);
 }
 
@@ -63,6 +40,19 @@ export async function listMine(userId: string, q: ListMyInventoryQuery) {
       break;
     case 'inactive':
       filter.isActive = false;
+      break;
+    // Workflow views: what needs the farmer, what waits for a quality check, what ran out of date.
+    case 'draft':
+      filter['workflow.state'] = 'DRAFT';
+      break;
+    case 'review':
+      filter['workflow.state'] = { $in: ['SUBMITTED', 'VALIDATING', 'QUALITY_REVIEW'] };
+      break;
+    case 'attention':
+      filter['workflow.state'] = { $in: ['ACTION_REQUIRED', 'REJECTED'] };
+      break;
+    case 'expired':
+      filter['workflow.state'] = 'EXPIRED';
       break;
     case 'low':
       Object.assign(filter, {
@@ -117,6 +107,7 @@ export async function create(userId: string, input: InventoryInput) {
   if (await Inventory.exists({ farm: farm._id, product: product._id })) {
     throw ApiError.conflict(`You already list ${product.name} from ${farm.name}. Update that listing instead.`);
   }
+  await assertOrganicAllowed(farmer._id, input.organicClaim);
 
   const { farm: _f, product: _p, ...rest } = input;
   const doc = await Inventory.create({
@@ -133,9 +124,16 @@ export async function create(userId: string, input: InventoryInput) {
     category: product.category,
     city: farm.city,
     farmLocation: farm.location,
-    // A listing on a paused farm starts paused.
-    isActive: farm.isActive ? (input.isActive ?? true) : false,
+    isActive: false,
   });
+  // The first harvest becomes the listing's first batch; the listing goes through validation and
+  // the quality policy, and is put on sale when approved (a listing on a paused farm stays paused).
+  try {
+    await afterLegacyCreate(userId, doc._id, { publish: farm.isActive ? (input.isActive ?? true) : false });
+  } catch (err) {
+    await Inventory.deleteOne({ _id: doc._id });
+    throw err;
+  }
   void invalidateRecommendations();
   return getMine(userId, doc.id);
 }
@@ -160,9 +158,13 @@ export async function update(userId: string, id: string, input: InventoryUpdate)
     const farm = await Farm.findById(item.farm);
     if (farm && !farm.isActive) throw ApiError.conflict('This farm is paused. Re-open the farm before publishing listings.');
   }
+  if (input.organicClaim) await assertOrganicAllowed(item.farmer as Types.ObjectId, true);
 
-  item.set(input);
+  // Harvest dates, the organic claim and on/off belong to batches and the listing workflow.
+  const { harvestDate, processedDate, expiryDate, organicClaim, isActive, ...offer } = input;
+  item.set(offer);
   await item.save();
+  await afterLegacyUpdate(userId, id, { harvestDate, processedDate, expiryDate, organicClaim, isActive });
   void invalidateRecommendations();
   return getMine(userId, id);
 }

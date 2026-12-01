@@ -45,7 +45,7 @@ Demo farmers use `@demo.khetse.test` emails with random, unusable passwords (set
 
 ACM-format version: [docs/report/khet_se_acm_report.pdf](docs/report/khet_se_acm_report.pdf) (source: `khet_se_acm_report.tex`; build with `pdflatex` twice from `docs/report/`).
 
-**Platform upgrade:** [audit and plan](docs/upgrade/PHASE0_AUDIT.md) · [Phase 1: onboarding and verification](docs/upgrade/PHASE1_ONBOARDING.md) · [checklist](docs/upgrade/CHECKLIST.md). After deploying Phase 1, run `npm run migrate:workflows` once (see docs/DEPLOYMENT.md).
+**Platform upgrade:** [audit and plan](docs/upgrade/PHASE0_AUDIT.md) · [Phase 1: onboarding and verification](docs/upgrade/PHASE1_ONBOARDING.md) · [Phase 2: listings and batches](docs/upgrade/PHASE2_LISTINGS_BATCHES.md) · [checklist](docs/upgrade/CHECKLIST.md). After deploying, run `npm run migrate:workflows` (idempotent) (see docs/DEPLOYMENT.md).
 
 ## Scripts
 
