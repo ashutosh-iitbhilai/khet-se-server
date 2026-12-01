@@ -194,7 +194,7 @@ describe('journey: Khet Se (an admin) delivers it', () => {
     expect((await http().post('/api/auth/register').send({ name: 'Ravi Kumar', phone: '9812300003', password: 'cycle2026', role: 'delivery' })).status).toBe(400);
     const bcrypt = (await import('bcryptjs')).default;
     const { User } = await import('../src/models/User');
-    await User.create({ name: 'Ravi Kumar', phone: '9812300003', role: 'admin', status: 'active', passwordHash: await bcrypt.hash('cycle2026', 10) });
+    await User.create({ name: 'Ravi Kumar', phone: '9812300003', email: 'ravi.admin@test.khetse', role: 'admin', status: 'active', passwordHash: await bcrypt.hash('cycle2026', 10) });
     const token = ok(await http().post('/api/auth/login').send({ identifier: '9812300003', password: 'cycle2026' })).body.data.token as string;
 
     ok(await http().put('/api/delivery/profile').set(auth(token)).send({ vehicle: 'scooter', base: { ...RAIPUR, label: 'Pandri' } }));

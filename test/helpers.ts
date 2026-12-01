@@ -141,7 +141,7 @@ export async function createAdmin(name = 'Ops Admin') {
   const bcrypt = (await import('bcryptjs')).default;
   const { User } = await import('../src/models/User');
   const phone = uniquePhone();
-  await User.create({ name, phone, role: 'admin', status: 'active', passwordHash: await bcrypt.hash('admin-pass-123', 10) });
+  await User.create({ name, phone, email: `admin-${phone}@test.khetse`, role: 'admin', status: 'active', passwordHash: await bcrypt.hash('admin-pass-123', 10) });
   const res = await http().post('/api/auth/login').send({ identifier: phone, password: 'admin-pass-123' });
   return { token: res.body.data.token as string, id: res.body.data.user.id as string, phone };
 }

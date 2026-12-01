@@ -91,13 +91,12 @@ describe('forgot password', () => {
     expect((await http().post('/api/auth/reset-password').send({ token: second, password: 'newpass987' })).status).toBe(200);
   });
 
-  it('accepts a mobile number and emails the link to the account’s email; mobile-only accounts get nothing', async () => {
+  it('accepts a mobile number and emails the link to the account’s email; unknown numbers get nothing', async () => {
     const { email, phone } = await registerUser('customer');
     await http().post('/api/auth/forgot-password').send({ identifier: `+91 ${phone}` }).expect(200);
     expect(testOutbox).toHaveLength(1);
     expect(testOutbox[0]!.to).toBe(email);
 
-    await http().post('/api/auth/register').send({ name: 'No Email', phone: '9345600001', password: 'pass1234' }).expect(201);
     const res = await http().post('/api/auth/forgot-password').send({ identifier: '9345600001' });
     expect(res.body.data.message).toBe(GENERIC);
     expect(testOutbox).toHaveLength(1);

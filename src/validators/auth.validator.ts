@@ -13,9 +13,9 @@ const email = z.string().trim().toLowerCase().email('Enter a valid email');
 export const registerSchema = z.object({
   body: z.object({
     name: z.string().trim().min(2, 'Name is too short').max(80),
-    // Mobile number is the login; email is optional (needed only for password-reset emails).
+    // Both required: email for login codes and password resets, mobile for delivery calls.
     phone: mobile,
-    email: email.optional().or(z.literal('').transform(() => undefined)),
+    email,
     password,
     // Admins are never self-registered (and admins do the deliveries).
     role: z.enum(['customer', 'farmer']).default('customer'),

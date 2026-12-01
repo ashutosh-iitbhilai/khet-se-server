@@ -1,13 +1,24 @@
 # OTP Login, Cash on Delivery and Notifications
 
 Status: implemented and tested.
-- Server: 178/178 tests (17 for codes by email: login, sign-up and password reset).
+- Server: 179/179 tests (17 for codes by email: login, sign-up and password reset).
 - Client: 23/23 tests, typecheck clean.
 - Checked in the browser: a login code sent to a real inbox through Brevo, the forgot-password page, the cash-on-delivery checkout, the inbox, and "mark all as read".
 
 ## 1. Login and forgot password with a code by email (`src/modules/otp-auth`)
 
 Codes go by **email** (Brevo), not SMS. Mobile numbers are not used for codes.
+
+**Every account has an email** (required in the user model):
+
+| How the account is made | Email | Mobile |
+|---|---|---|
+| Sign-up with a password (customer or farmer) | Required | Required |
+| Sign-up with a code by email | The verified address | Optional |
+| Google | The Google address | None |
+| Admin (`npm run admin:create`) | Required (`ADMIN_EMAIL`) | Required (`ADMIN_PHONE`) |
+
+The email can be changed in account settings but not removed.
 
 One screen covers both login and sign-up:
 
@@ -43,7 +54,6 @@ The mobile number at sign-up is optional; it is used only for delivery calls and
   ```
   - Reset codes and login codes are kept apart: one never works for the other.
   - Same limits as login codes. A code goes only to an address with an active account, but the answer is the same either way.
-  - Accounts without an email cannot reset by code; they contact support.
 - The login page has two tabs, **Code by email** (default) and **Password**. Password login still accepts a mobile number or an email. Google sign-in still works.
 - The older email reset link (`/api/auth/forgot-password`) still works for links already sent, and is used when codes are unavailable.
 - **Development:** with `EMAIL_PROVIDER=log`, no email is sent. The code is printed in the API log and shown on the screen (`devCode` in the response, only when `NODE_ENV=development`).

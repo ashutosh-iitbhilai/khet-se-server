@@ -56,7 +56,7 @@ ACM-format version: [docs/report/khet_se_acm_report.pdf](docs/report/khet_se_acm
 | `db:indexes` (`:prod`) | Create/update MongoDB indexes. Run once per deploy (auto-indexing is off in production). |
 | `seed:catalogue` / `seed:demo` | Catalogue · fictional demo farms (dev only) |
 | `seed:algo` / `algo:check` | Durg–Bhilai algorithm test bed (real OpenStreetMap places) and the independent checker of discovery, ranking and checkout against it. See [docs/ALGORITHM_CHECK.md](docs/ALGORITHM_CHECK.md) |
-| `admin:create` (`:prod`) | Create or promote an admin: `ADMIN_PHONE`, `ADMIN_NAME`, `ADMIN_PASSWORD` (≥ 12 chars), optional `ADMIN_EMAIL`. Admins can't sign up in the app. |
+| `admin:create` (`:prod`) | Create or promote an admin: `ADMIN_EMAIL`, `ADMIN_PHONE`, `ADMIN_NAME`, `ADMIN_PASSWORD` (≥ 12 chars), all required. Admins can't sign up in the app. |
 | `workload` | Workload model / load test with customers, farmers and delivery partners together (`setup`, `run --profile peak\|stress\|ramp`, `cleanup`). See [docs/WORKLOAD_MODEL.md](docs/WORKLOAD_MODEL.md) |
 | `seed:logins` | Gives every demo farmer and customer a login password and writes the list to `.demo-logins.md` (dev only) |
 | `seed:activity` | Demo farms plus 6 demo customers and ~40 orders over the last 4 weeks, all placed through the order service (dev only; `-- --reset` removes them) |

@@ -44,20 +44,30 @@ describe('auth', () => {
     expect(res.status).toBe(400);
   });
 
-  it('signs up with a mobile number only and logs in with it in any common format', async () => {
-    const reg = await http().post('/api/auth/register').send({ name: 'Mobile Only', phone: '+91 91234-56780', email: '', password: 'pass1234' });
+  it('needs an email to sign up, and logs in with the mobile number in any common format', async () => {
+    const noEmail = await http().post('/api/auth/register').send({ name: 'Mobile Only', phone: '+91 91234-56780', email: '', password: 'pass1234' });
+    expect(noEmail.status).toBe(400);
+    expect(noEmail.body.error.details.map((d: { field: string }) => d.field)).toContain('email');
+    expect((await http().post('/api/auth/register').send({ name: 'Mobile Only', phone: '9123456780', password: 'pass1234' })).status).toBe(400);
+
+    const reg = await http().post('/api/auth/register').send({ name: 'With Email', phone: '+91 91234-56780', email: 'With.Email@Test.Khetse', password: 'pass1234' });
     expect(reg.status).toBe(201);
-    expect(reg.body.data.user).toMatchObject({ phone: '9123456780', role: 'customer' });
-    expect(reg.body.data.user.email).toBeUndefined();
-    for (const identifier of ['9123456780', '+919123456780', '09123456780', '91234 56780']) {
+    expect(reg.body.data.user).toMatchObject({ phone: '9123456780', email: 'with.email@test.khetse', role: 'customer' });
+    for (const identifier of ['9123456780', '+919123456780', '09123456780', '91234 56780', 'with.email@test.khetse']) {
       const res = await http().post('/api/auth/login').send({ identifier, password: 'pass1234' });
       expect(res.status, identifier).toBe(200);
     }
-    // Two mobile-only accounts don't collide on the missing email.
-    await http().post('/api/auth/register').send({ name: 'Mobile Two', phone: '9123456781', password: 'pass1234' }).expect(201);
     const bad = await http().post('/api/auth/login').send({ identifier: '12345', password: 'pass1234' });
     expect(bad.status).toBe(400);
     expect(bad.body.error.details[0].field).toBe('identifier');
+  });
+
+  it('signs up farmers with email and mobile, and starts their onboarding', async () => {
+    const reg = await http().post('/api/auth/register').send({ name: 'Ramesh Sahu', phone: '9123456782', email: 'ramesh@test.khetse', password: 'pass1234', role: 'farmer' }).expect(201);
+    expect(reg.body.data.user).toMatchObject({ role: 'farmer', email: 'ramesh@test.khetse' });
+    expect((await http().get('/api/onboarding/me').set(auth(reg.body.data.token))).status).toBe(200);
+    // Admin accounts are never self-registered.
+    expect((await http().post('/api/auth/register').send({ name: 'Boss', phone: '9123456783', email: 'boss@test.khetse', password: 'pass1234', role: 'admin' })).status).toBe(400);
   });
 
   it('logs in with email too, when the account has one', async () => {
@@ -69,7 +79,7 @@ describe('auth', () => {
 
   it('refuses duplicate mobile numbers and emails, and wrong passwords without revealing which', async () => {
     const { email, phone } = await registerUser('customer');
-    const dupPhone = await http().post('/api/auth/register').send({ name: 'Dup', phone: `+91${phone}`, password: 'pass1234' });
+    const dupPhone = await http().post('/api/auth/register').send({ name: 'Dup', phone: `+91${phone}`, email: 'dup-phone@test.khetse', password: 'pass1234' });
     expect(dupPhone.status).toBe(409);
     expect(dupPhone.body.error.code).toBe('PHONE_TAKEN');
     const dupEmail = await http().post('/api/auth/register').send({ name: 'Dup', phone: '9123400002', email, password: 'pass1234' });
@@ -81,13 +91,12 @@ describe('auth', () => {
     expect(wrong.body.error.message).toBe(unknown.body.error.message);
   });
 
-  it('a mobile-only account can add an email later, then log in and reset with it', async () => {
-    const reg = await http().post('/api/auth/register').send({ name: 'Later Email', phone: '9234500001', password: 'pass1234' });
-    const token = reg.body.data.token;
+  it('lets people change their email but never remove it', async () => {
+    const u = await registerUser('customer');
     const taken = await registerUser('customer');
-    const dup = await http().patch('/api/users/me').set(auth(token)).send({ email: taken.email });
-    expect(dup.status).toBe(409);
-    const ok = await http().patch('/api/users/me').set(auth(token)).send({ email: 'Later@Test.Khetse' });
+    expect((await http().patch('/api/users/me').set(auth(u.token)).send({ email: '' })).status).toBe(400);
+    expect((await http().patch('/api/users/me').set(auth(u.token)).send({ email: taken.email })).status).toBe(409);
+    const ok = await http().patch('/api/users/me').set(auth(u.token)).send({ email: 'Later@Test.Khetse' });
     expect(ok.body.data.user.email).toBe('later@test.khetse');
     await http().post('/api/auth/login').send({ identifier: 'later@test.khetse', password: 'pass1234' }).expect(200);
   });

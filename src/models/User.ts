@@ -37,8 +37,10 @@ export type UserDocument = HydratedDocument<IUser, IUserMethods>;
 const userSchema = new Schema<IUser, UserModel, IUserMethods>(
   {
     name: { type: String, required: true, trim: true, minlength: 2, maxlength: 80 },
+    // Required: login codes and password resets go to this address.
     email: {
       type: String,
+      required: true,
       lowercase: true,
       trim: true,
       match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
