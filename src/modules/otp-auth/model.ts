@@ -1,0 +1,43 @@
+import { Schema, model, type Types } from 'mongoose';
+
+/**
+ * One login code sent to one phone. The code itself is never stored: only an HMAC of it.
+ * A new request replaces any open code for the phone. Rows disappear after a day (they are
+ * kept that long only to count sends per hour).
+ */
+export interface IOtpChallenge {
+  phone: string;
+  codeHash: string;
+  expiresAt: Date;
+  attempts: number;
+  /** Set when the right code was entered, or when a newer code replaced this one. */
+  consumedAt?: Date | null;
+  /** New phone numbers: proof the phone was verified, to finish sign-up with a name and role. */
+  signupTokenHash?: string;
+  signupExpiresAt?: Date;
+  signupUsedAt?: Date | null;
+  user?: Types.ObjectId;
+  ip?: string;
+  createdAt: Date;
+}
+
+const otpSchema = new Schema<IOtpChallenge>(
+  {
+    phone: { type: String, required: true },
+    codeHash: { type: String, required: true },
+    expiresAt: { type: Date, required: true },
+    attempts: { type: Number, default: 0 },
+    consumedAt: { type: Date, default: null },
+    signupTokenHash: String,
+    signupExpiresAt: Date,
+    signupUsedAt: { type: Date, default: null },
+    user: { type: Schema.Types.ObjectId, ref: 'User' },
+    ip: String,
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+otpSchema.index({ phone: 1, createdAt: -1 });
+otpSchema.index({ signupTokenHash: 1 }, { partialFilterExpression: { signupTokenHash: { $type: 'string' } } });
+otpSchema.index({ createdAt: 1 }, { expireAfterSeconds: 24 * 3600 });
+
+export const OtpChallenge = model<IOtpChallenge>('OtpChallenge', otpSchema, 'otpChallenges');

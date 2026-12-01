@@ -12,6 +12,8 @@ import deliveryRoutes from './delivery.routes';
 import adminRoutes from './admin.routes';
 import { onboardingRoutes, verificationRoutes, documentRoutes, certificateRoutes } from '../modules/farmer-onboarding';
 import { listingRoutes, batchRoutes } from '../modules/listings';
+import { notificationRoutes } from '../modules/notifications';
+import { otpRoutes } from '../modules/otp-auth';
 
 const router = Router();
 
@@ -23,6 +25,7 @@ router.get('/health', (_req, res) => {
   });
 });
 
+router.use('/auth/otp', otpRoutes);
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
 router.use('/farmers', farmerRoutes);
@@ -43,6 +46,7 @@ router.use('/documents', documentRoutes);
 router.use('/certificates', certificateRoutes);
 router.use('/listings', listingRoutes);
 router.use('/batches', batchRoutes);
+router.use('/notifications', notificationRoutes);
 // Later: reviews
 
 export default router;

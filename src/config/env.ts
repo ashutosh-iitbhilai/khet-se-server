@@ -43,6 +43,22 @@ const envSchema = z.object({
   EMAIL_PROVIDER: z.enum(['log', 'resend', 'brevo']).default('log'),
   EMAIL_API_KEY: z.string().optional().default(''),
   EMAIL_FROM: z.string().default('Khet Se <no-reply@khetse.in>'),
+  // Text messages (login OTP and order updates). "log" prints them to the server log in
+  // development; in production OTP login is switched off until a real provider is set.
+  SMS_PROVIDER: z.enum(['log', 'msg91']).default('log'),
+  MSG91_AUTH_KEY: z.string().optional().default(''),
+  /** MSG91 flow (DLT-approved template) for the login code; its variable must be named "otp". */
+  MSG91_OTP_TEMPLATE_ID: z.string().optional().default(''),
+  /** Other DLT templates, "event:templateId,..." (e.g. order_new_farmer:65f...). Unmapped events send no SMS. */
+  MSG91_TEMPLATES: z
+    .string()
+    .default('')
+    .transform((v) =>
+      Object.fromEntries(
+        v.split(',').map((p) => p.split(':').map((x) => x.trim())).filter((p) => p.length === 2 && p[0] && p[1]),
+      ) as Record<string, string>,
+    ),
+  OTP_TTL_MINUTES: z.coerce.number().int().min(2).max(15).default(5),
   PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().min(5).max(240).default(30),
 
   // "Continue with Google" (OAuth 2.0 web client). Leave empty to hide the button.
@@ -61,7 +77,12 @@ const envSchema = z.object({
   OSRM_URL: z.string().url().default('https://router.project-osrm.org'),
   // Hours a farmer has to accept a new order before it is cancelled and its stock released.
   FARMER_ACCEPT_HOURS: z.coerce.number().min(1).max(168).default(24),
-  // Online payments (Razorpay). Leave empty to offer cash on delivery only.
+  // Khet Se takes cash on delivery only. Online payment (Razorpay) is offered only when this is
+  // "true" AND the keys below are set; the keys alone still let old online orders reconcile.
+  ONLINE_PAYMENTS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   RAZORPAY_KEY_ID: z.string().optional().default(''),
   RAZORPAY_KEY_SECRET: z.string().optional().default(''),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),
@@ -113,6 +134,12 @@ if (env.EMAIL_PROVIDER !== 'log' && !env.EMAIL_API_KEY) {
 if (env.NODE_ENV === 'production' && env.EMAIL_PROVIDER === 'log') {
   // eslint-disable-next-line no-console
   console.warn('⚠️  EMAIL_PROVIDER is "log": password-reset emails will not be sent. Set EMAIL_PROVIDER and EMAIL_API_KEY.');
+}
+
+if (env.SMS_PROVIDER === 'msg91' && (!env.MSG91_AUTH_KEY || !env.MSG91_OTP_TEMPLATE_ID)) {
+  // eslint-disable-next-line no-console
+  console.error('❌ MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID are required when SMS_PROVIDER is msg91');
+  process.exit(1);
 }
 
 if (env.JWT_EXPIRES_IN) {

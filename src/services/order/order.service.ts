@@ -13,6 +13,7 @@ import { withTransaction } from '../../utils/transaction';
 import { requireFarmer } from '../farmer.service';
 import { reconcileOrder, recordCod, syncCodRecord } from '../payments/payment.service';
 import { razorpayEnabled } from '../payments/razorpay';
+import { orderGroupChanged, orderPlaced } from '../../modules/notifications';
 import { buildQuote, publicQuote } from './quote.service';
 import { consumeStock, releaseStock, reserveStock, type StockLine } from './stock.service';
 import { allowedFrom, deriveOrderStatus, derivePayment, stockEffect, type Actor } from './rules';
@@ -160,6 +161,7 @@ export async function placeOrder(customerId: string, idempotencyKey: string, inp
       }
     }
     if (paymentMethod === 'cod') await recordCod(order);
+    orderPlaced(order);
     void invalidateRecommendations();
     logger.info(`Order ${order.orderNumber} placed (${paymentMethod}, ₹${order.grandTotal}, ${order.groups.length} farm(s))`);
     return { order, replayed: false };
@@ -357,6 +359,7 @@ export async function transitionGroup(orderId: string, groupId: string, to: Grou
   });
 
   await syncCodRecord(updated);
+  orderGroupChanged(updated, groupId, to, opts.actor, opts.note);
   if (stockEffect(to) === 'release') void invalidateRecommendations();
   logger.info(`Order ${updated.orderNumber} group ${groupId}: ${group.status} → ${to} (${opts.actor})`);
   return updated;

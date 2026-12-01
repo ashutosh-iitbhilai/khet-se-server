@@ -9,6 +9,7 @@ import { findReservationDrift } from '../services/order/reservation-audit.servic
 import { logger } from '../utils/logger';
 import { expireCertificates } from '../modules/farmer-onboarding';
 import { expireBatches } from '../modules/listings';
+import { dispatchOutbox } from '../modules/notifications';
 
 interface Job {
   name: string;
@@ -17,6 +18,15 @@ interface Job {
 }
 
 const JOBS: Job[] = [
+  {
+    // SMS and email from the notifications outbox, with retries.
+    name: 'dispatch-notifications',
+    everyMs: 15_000,
+    run: async () => {
+      const r = await dispatchOutbox();
+      if (r.failed) logger.warn(`${r.failed} notification(s) could not be sent after every retry`);
+    },
+  },
   {
     name: 'expire-unpaid-orders',
     everyMs: 60_000,

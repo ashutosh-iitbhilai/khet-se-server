@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const KEY_SECRET = 'rzp_test_secret_for_tests';
 const WEBHOOK_SECRET = 'whsec_for_tests';
+process.env.ONLINE_PAYMENTS_ENABLED = 'true';
 process.env.RAZORPAY_KEY_ID = 'rzp_test_key';
 process.env.RAZORPAY_KEY_SECRET = KEY_SECRET;
 process.env.RAZORPAY_WEBHOOK_SECRET = WEBHOOK_SECRET;

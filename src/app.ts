@@ -9,12 +9,14 @@ import apiRoutes from './routes';
 import { apiLimiter } from './middleware/rateLimit';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { razorpayWebhookHandler } from './routes/order.routes';
+import { registerNotificationHooks } from './modules/notifications';
 
 /**
  * Builds the Express app without binding a port, so tests can mount it with Supertest.
  */
 export function createApp() {
   const app = express();
+  registerNotificationHooks();
 
   // Respect X-Forwarded-* when running behind a load balancer / reverse proxy.
   app.set('trust proxy', 1);

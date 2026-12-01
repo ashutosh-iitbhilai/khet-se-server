@@ -41,6 +41,18 @@ Baseline: server `5582243`, client `ead15a4`, 138/138 backend tests.
 - [x] Tests: multiple batches, independent decisions, expiry, approved-batch edits, publication blocked, drafts, organic, traceability, migration
 - [ ] Per-batch stock allocation (first in, first out) at checkout: deferred
 
+## Accounts, payment and notifications (requested between Phases 2 and 3)
+- [x] OTP login by SMS that also signs up new numbers (customer or farmer); password login kept
+- [x] OTP limits: 5 min expiry, 30 s resend, 5 codes/hour/number, 5 wrong tries/code, per-IP limits; codes stored only as HMAC
+- [x] Cash on delivery only (`ONLINE_PAYMENTS_ENABLED=false`); online option hidden at checkout and refused by the API
+- [x] Notifications module: in-app inbox, SMS and email outbox with retries and backoff, dedupe, admin outbox health
+- [x] Events: order placed / accepted / rejected / packed / on the way / delivered / cancelled; onboarding, farm, certificate, listing and batch decisions
+- [x] Bell with unread count in the shop and every dashboard; notifications page per role
+- [x] Tests: 12 new server tests; client query-area test
+- [ ] MSG91 DLT templates registered and tested with a real phone (needs the account)
+- [ ] Merge the Delivery account into Admin (asked; not started)
+- [ ] Per-user notification preferences (mute SMS): later
+
 ## Phase 3: Geo-quality engine
 - [ ] `core/geo` (distance, polygon, accuracy, risk) · `core/evidence` (private storage, sha256, versions)
 - [ ] `qualityTemplates` (versioned) · `qualityInspections` · decision pipeline
@@ -54,5 +66,5 @@ Baseline: server `5582243`, client `ead15a4`, 138/138 backend tests.
 - [ ] `useMutation` and targeted invalidation · dashboards with a next action · Playwright end-to-end tests
 
 ## Phase 6: Reliability and reuse
-- [ ] Outbox dispatcher and notification retries · certificate and batch expiry jobs
+- [x] Outbox dispatcher and notification retries (done early, with notifications) · [x] certificate and batch expiry jobs
 - [ ] Backup and restore runbook · module boundary lint · extension guide

@@ -20,6 +20,8 @@ async function main() {
   // Workflow, onboarding, verification, evidence, audit and idempotency collections.
   await import('../modules/farmer-onboarding');
   await import('../modules/listings');
+  await import('../modules/notifications');
+  await import('../modules/otp-auth');
   await import('../core/idempotency');
   await connectDatabase();
   try {

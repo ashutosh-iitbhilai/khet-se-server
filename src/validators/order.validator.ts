@@ -22,7 +22,8 @@ export const placeOrderSchema = z.object({
   body: z.object({
     items: lines,
     addressId: objectId,
-    paymentMethod: z.enum(PAYMENT_METHODS),
+    // Cash on delivery unless online payment is switched on (see payment.service).
+    paymentMethod: z.enum(PAYMENT_METHODS).default('cod'),
     /** Grand total the customer saw; if prices moved since, the order is refused with the new quote. */
     expectedTotal: z.coerce.number().min(0),
   }),

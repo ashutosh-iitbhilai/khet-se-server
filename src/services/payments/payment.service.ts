@@ -15,8 +15,15 @@ import {
   verifyWebhookSignature,
 } from './razorpay';
 
+/**
+ * Khet Se takes cash on delivery. Online payment is offered only when switched on
+ * (ONLINE_PAYMENTS_ENABLED) and Razorpay is configured; the keys alone only let earlier
+ * online orders reconcile.
+ */
+export const onlinePaymentsOffered = () => env.ONLINE_PAYMENTS_ENABLED && razorpayEnabled();
+
 export function availableMethods() {
-  return { cod: true, online: razorpayEnabled() };
+  return { cod: true, online: onlinePaymentsOffered() };
 }
 
 /** Records the cash-on-delivery "payment" so every order has a payment trail. */

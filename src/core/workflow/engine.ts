@@ -13,6 +13,32 @@ import { ApiError } from '../../utils/ApiError';
 import { recordAudit, type Actor } from '../audit';
 import { findTransition, type WorkflowDefinition } from './definition';
 import { WorkflowEvent } from './models';
+import { logger } from '../../utils/logger';
+
+/** What a transition hook receives. `doc` is the entity after the change. */
+export interface TransitionEvent {
+  workflow: string;
+  entityType: string;
+  entityId: Types.ObjectId;
+  action: string;
+  from: string;
+  to: string;
+  actor: Actor;
+  reason?: string;
+  doc: Record<string, unknown>;
+}
+export type TransitionHook = (event: TransitionEvent, session?: ClientSession) => Promise<void>;
+const hooks: TransitionHook[] = [];
+
+/**
+ * Lets other modules react to state changes (e.g. notifications) without the engine knowing
+ * them. Hooks run inside the same transaction, after the event and audit records, so what they
+ * write (an outbox row) commits or rolls back with the change. A failing hook is logged and
+ * never blocks the transition.
+ */
+export function onTransition(hook: TransitionHook) {
+  hooks.push(hook);
+}
 
 export interface TransitionRequest<S extends string, A extends string, D> {
   def: WorkflowDefinition<S, A>;
@@ -103,6 +129,13 @@ export async function transition<S extends string, A extends string, D extends {
     { actor, action: `${req.entityType}.${action}`, entity: { type: req.entityType, id: doc._id }, before: { state: from }, after: { state: t.to }, reason },
     session,
   );
+  for (const hook of hooks) {
+    try {
+      await hook({ workflow: def.id, entityType: req.entityType, entityId: doc._id, action, from, to: t.to, actor, reason, doc: updated.toObject() }, session);
+    } catch (err) {
+      logger.error(`Workflow hook failed for ${req.entityType} ${String(doc._id)} (${action})`, err);
+    }
+  }
   return { from, to: t.to, version: version + 1 };
 }
 

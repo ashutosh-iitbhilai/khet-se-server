@@ -1,7 +1,6 @@
 import { ApiError } from '../../utils/ApiError';
 import { logger } from '../../utils/logger';
-import { startOnlinePayment } from '../payments/payment.service';
-import { razorpayEnabled } from '../payments/razorpay';
+import { onlinePaymentsOffered, startOnlinePayment } from '../payments/payment.service';
 import { forCustomer, placeOrder, transitionGroup } from './order.service';
 import type { PlaceOrderInput } from '../../validators/order.validator';
 
@@ -11,8 +10,8 @@ import type { PlaceOrderInput } from '../../validators/order.validator';
  * released straight away instead of waiting for the expiry job.
  */
 export async function checkout(customerId: string, idempotencyKey: string, input: PlaceOrderInput) {
-  if (input.paymentMethod === 'online' && !razorpayEnabled()) {
-    throw ApiError.badRequest('Online payment is not available yet. Please choose cash on delivery.');
+  if (input.paymentMethod === 'online' && !onlinePaymentsOffered()) {
+    throw new ApiError(400, 'COD_ONLY', 'Khet Se takes cash on delivery only. Please pay the farmer when your order arrives.');
   }
   const { order, replayed } = await placeOrder(customerId, idempotencyKey, input);
 

@@ -66,7 +66,9 @@ If the apps must live on unrelated domains (e.g. `*.vercel.app` + `*.onrender.co
 | `ROAD_DISTANCE_ENABLED` / `OSRM_URL` | Keep `false` unless you run your own OSRM. The public demo server is for light use only. |
 | `REC_DEFAULT_RADIUS_KM` / `REC_MAX_RADIUS_KM` | `8` / `25` (tune per city) |
 | `CLOUDINARY_*` | From the Cloudinary dashboard (optional) |
-| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` | From the Razorpay dashboard (optional). Add a webhook to `https://api.khetse.in/api/payments/razorpay/webhook` for `payment.captured` and `payment.failed`. |
+| `SMS_PROVIDER` / `MSG91_AUTH_KEY` / `MSG91_OTP_TEMPLATE_ID` / `MSG91_TEMPLATES` | Login codes and order texts. With `log`, **OTP login is switched off in production** (the login page shows password only). For `msg91`: a DLT-approved OTP template whose variable is `otp`, plus optional `event:templateId` pairs for `order_new_farmer`, `order_out_for_delivery` and `application_approved`. |
+| `ONLINE_PAYMENTS_ENABLED` | `false` (default): cash on delivery only, whatever Razorpay keys are set. |
+| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` | From the Razorpay dashboard (optional, used only with `ONLINE_PAYMENTS_ENABLED=true`; the keys alone still let old online orders reconcile). Add a webhook to `https://api.khetse.in/api/payments/razorpay/webhook` for `payment.captured` and `payment.failed`. |
 
 ### Web (`.env.local` in khet-se-client, see its `.env.example`)
 

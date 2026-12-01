@@ -8,6 +8,7 @@ import * as google from '../services/google-auth.service';
 import { ApiError } from '../utils/ApiError';
 import { logger } from '../utils/logger';
 import { durationToMs } from '../utils/jwt';
+import { otpAvailable } from '../modules/otp-auth/service';
 
 const base: CookieOptions = {
   httpOnly: true,
@@ -18,14 +19,15 @@ const accessCookie: CookieOptions = { ...base, path: '/' };
 // The refresh token is only ever sent to the auth endpoints, never to the rest of the API.
 const refreshCookie: CookieOptions = { ...base, path: '/api/auth' };
 
-const meta = (req: Request): sessions.SessionMeta => ({ userAgent: req.get('user-agent'), ip: req.ip });
+export const sessionMeta = (req: Request): sessions.SessionMeta => ({ userAgent: req.get('user-agent'), ip: req.ip });
+const meta = sessionMeta;
 
 function setAuthCookies(res: Response, result: sessions.IssuedTokens) {
   res.cookie(AUTH_COOKIE, result.accessToken, { ...accessCookie, maxAge: durationToMs(env.ACCESS_TOKEN_TTL) });
   res.cookie(REFRESH_COOKIE, result.refreshToken, { ...refreshCookie, expires: result.refreshExpiresAt });
 }
 
-function sendAuth(res: Response, status: number, result: sessions.IssuedTokens) {
+export function sendAuth(res: Response, status: number, result: sessions.IssuedTokens) {
   setAuthCookies(res, result);
   // The short-lived access token is also returned for non-browser clients (Bearer auth).
   // The refresh token stays in its httpOnly cookie, out of reach of page scripts.
@@ -75,7 +77,7 @@ export async function me(req: Request, res: Response) {
 
 /** Which sign-in options the web app should show. */
 export function providers(_req: Request, res: Response) {
-  res.json({ success: true, data: { google: googleEnabled(), passwordReset: true } });
+  res.json({ success: true, data: { google: googleEnabled(), passwordReset: true, otp: otpAvailable() } });
 }
 
 export async function forgotPassword(req: Request, res: Response) {
