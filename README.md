@@ -37,7 +37,7 @@ npm run seed:demo               # 8 demo farms, 38 listings
 npm run seed:demo -- --reset    # remove them again
 ```
 
-Demo farmers use `@demo.khetse.test` emails with random, unusable passwords (set `DEMO_PASSWORD` before seeding to log in as them). Their star ratings are placeholders, not real reviews. Never run `seed:demo` in production.
+Demo farmers use `@demo.khetse.test` emails with random, unusable passwords. To log in as the demo farmers and customers, run `npm run seed:logins`: it gives them a password and writes the login list to `.demo-logins.md` (git-ignored). Their star ratings are placeholders, not real reviews. Never run `seed:demo` in production.
 
 ## System design report
 
@@ -58,6 +58,7 @@ ACM-format version: [docs/report/khet_se_acm_report.pdf](docs/report/khet_se_acm
 | `seed:algo` / `algo:check` | Durg–Bhilai algorithm test bed (real OpenStreetMap places) and the independent checker of discovery, ranking and checkout against it. See [docs/ALGORITHM_CHECK.md](docs/ALGORITHM_CHECK.md) |
 | `admin:create` (`:prod`) | Create or promote an admin: `ADMIN_PHONE`, `ADMIN_NAME`, `ADMIN_PASSWORD` (≥ 12 chars), optional `ADMIN_EMAIL`. Admins can't sign up in the app. |
 | `workload` | Workload model / load test with customers, farmers and delivery partners together (`setup`, `run --profile peak\|stress\|ramp`, `cleanup`). See [docs/WORKLOAD_MODEL.md](docs/WORKLOAD_MODEL.md) |
+| `seed:logins` | Gives every demo farmer and customer a login password and writes the list to `.demo-logins.md` (dev only) |
 | `seed:activity` | Demo farms plus 6 demo customers and ~40 orders over the last 4 weeks, all placed through the order service (dev only; `-- --reset` removes them) |
 | `bench` / `loadtest` | Query benchmark on a synthetic city-sized dataset · HTTP load test |
 | `reservations:check` (`:prod`) | Compare each listing's reserved stock with open orders; `-- --fix` repairs drift |

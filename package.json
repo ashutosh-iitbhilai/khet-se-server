@@ -15,6 +15,7 @@
     "seed:demo": "tsx src/scripts/seed-demo.ts",
     "seed:activity": "tsx src/scripts/seed-demo.ts && tsx src/scripts/seed-activity.ts",
     "seed:algo": "tsx src/scripts/seed-algo.ts",
+    "seed:logins": "tsx src/scripts/seed-logins.ts",
     "algo:check": "tsx src/scripts/algo-check.ts",
     "test:watch": "vitest",
     "bench": "tsx src/scripts/bench.ts",

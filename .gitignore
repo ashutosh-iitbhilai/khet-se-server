@@ -10,3 +10,6 @@ coverage/
 
 # Load-test sessions and results (tokens for throwaway accounts)
 .loadtest/
+
+# Demo login list written by `npm run seed:logins` (contains the demo password)
+.demo-logins.md
