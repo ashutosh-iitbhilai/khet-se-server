@@ -41,6 +41,12 @@ const sha256 = (value: string) => crypto.createHash('sha256').update(value).dige
 /** OTP login works wherever a real SMS provider is set, and always in development. */
 export const otpAvailable = () => smsDeliverable() || !isProd;
 
+/**
+ * Development without an SMS provider: the code is returned to the screen so it can be tested
+ * without reading the API log. Never in production or tests.
+ */
+const showCodeOnScreen = () => env.NODE_ENV === 'development' && env.SMS_PROVIDER === 'log';
+
 /** Old rows written before `purpose` existed are login codes. */
 const purposeFilter = (purpose: OtpPurpose) => (purpose === 'login' ? { purpose: { $in: ['login', null] } } : { purpose });
 
@@ -76,7 +82,13 @@ export async function requestOtp(phone: string, ip?: string, purpose: OtpPurpose
     logger.error('Login code could not be sent', err);
     throw new ApiError(502, 'SMS_FAILED', 'We could not send the code. Please try again in a minute.');
   }
-  return { sentTo: `•••••${phone.slice(-5)}`, expiresInSeconds: env.OTP_TTL_MINUTES * 60, resendInSeconds: OTP.resendAfterSeconds, length: OTP.digits };
+  return {
+    sentTo: `•••••${phone.slice(-5)}`,
+    expiresInSeconds: env.OTP_TTL_MINUTES * 60,
+    resendInSeconds: OTP.resendAfterSeconds,
+    length: OTP.digits,
+    ...(showCodeOnScreen() ? { devCode: code } : {}),
+  };
 }
 
 /** Checks a code and uses it up. Wrong codes count towards the limit. */

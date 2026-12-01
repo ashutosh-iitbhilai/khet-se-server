@@ -41,7 +41,7 @@ Name + role   → POST /api/auth/otp/signup → account created (customer or far
   - Same limits as login codes. A code goes only to a number with an active account, but the answer is the same either way.
   - The forgot-password page has two tabs, **Code by SMS** (default) and **Email link**. Mobile-only accounts can now reset too.
 - Password login, Google sign-in and the email reset link still work. The login page shows two tabs, **Code by SMS** (default) and **Password**.
-- **Development:** with `SMS_PROVIDER=log`, the code is printed in the API log.
+- **Development:** with `SMS_PROVIDER=log`, no SMS is sent. The code is printed in the API log and shown on the screen (`devCode` in the response, only when `NODE_ENV=development`).
 - **Production:** OTP login turns on only with a real SMS provider. Until then `/api/auth/providers` reports `otp: false` and the page shows password login only.
 
 ## 2. Cash on delivery only

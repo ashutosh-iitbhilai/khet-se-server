@@ -151,6 +151,26 @@ describe('cash on delivery only', () => {
   });
 });
 
+describe('development code on screen', () => {
+  it('shows the code only in development with the log provider', async () => {
+    const { env } = await import('../src/config/env');
+    const phone = uniquePhone();
+    expect((await requestCode(phone).expect(200)).body.data.devCode).toBeUndefined();
+    const before = env.NODE_ENV;
+    (env as { NODE_ENV: string }).NODE_ENV = 'development';
+    try {
+      const other = uniquePhone();
+      const shown = (await requestCode(other).expect(200)).body.data.devCode;
+      expect(shown).toMatch(/^\d{6}$/);
+      (env as { NODE_ENV: string }).NODE_ENV = before;
+      // The code on screen is the real code.
+      expect((await verify(other, shown)).body.data.needsSignup).toBe(true);
+    } finally {
+      (env as { NODE_ENV: string }).NODE_ENV = before;
+    }
+  });
+});
+
 describe('forgot password by SMS code', () => {
   const resetRequest = (phone: string) => http().post('/api/auth/otp/reset/request').send({ phone });
   const reset = (phone: string, code: string, password: string) => http().post('/api/auth/otp/reset').send({ phone, code, password });
