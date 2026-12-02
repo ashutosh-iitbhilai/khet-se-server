@@ -39,10 +39,16 @@ const envSchema = z.object({
   API_PUBLIC_URL: z.string().url().optional(),
 
   // Transactional email (login and reset codes, welcome mails). "log" prints emails to the server
-  // log in development and drops them in production; "resend" sends through resend.com.
-  EMAIL_PROVIDER: z.enum(['log', 'resend']).default('log'),
+  // log in development and drops them in production; "smtp" sends with Nodemailer through any SMTP
+  // server (e.g. Gmail with an App Password); "resend" sends through resend.com.
+  EMAIL_PROVIDER: z.enum(['log', 'smtp', 'resend']).default('log'),
   EMAIL_API_KEY: z.string().optional().default(''),
   EMAIL_FROM: z.string().default('Khet Se <no-reply@khetse.in>'),
+  SMTP_HOST: z.string().optional().default(''),
+  SMTP_PORT: z.coerce.number().int().positive().default(465),
+  SMTP_USER: z.string().optional().default(''),
+  // Gmail App Passwords are shown with spaces; they work either way.
+  SMTP_PASS: z.string().optional().default('').transform((v) => v.replace(/\s+/g, '')),
   // Text messages (login OTP and order updates). "log" prints them to the server log in
   // development; in production OTP login is switched off until a real provider is set.
   SMS_PROVIDER: z.enum(['log', 'msg91']).default('log'),
@@ -125,6 +131,11 @@ export const env = {
 };
 export const googleEnabled = () => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 
+if (env.EMAIL_PROVIDER === 'smtp' && (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS)) {
+  // eslint-disable-next-line no-console
+  console.error('❌ SMTP_HOST, SMTP_USER and SMTP_PASS are required when EMAIL_PROVIDER is smtp');
+  process.exit(1);
+}
 if (env.EMAIL_PROVIDER === 'resend' && !env.EMAIL_API_KEY) {
   // eslint-disable-next-line no-console
   console.error('❌ EMAIL_API_KEY (your resend.com key) is required when EMAIL_PROVIDER is resend');

@@ -1,3 +1,4 @@
+import nodemailer, { type Transporter } from 'nodemailer';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
 import { EmailLog } from '../models/EmailLog';
@@ -38,12 +39,50 @@ async function record(mail: Email, status: 'sent' | 'failed' | 'logged', extra: 
   );
 }
 
+// ─── SMTP (Nodemailer) ──────────────────────────────────────────────────────
+
+let transporter: Transporter | null = null;
+function smtp(): Transporter {
+  transporter ??= nodemailer.createTransport({
+    host: env.SMTP_HOST,
+    port: env.SMTP_PORT,
+    secure: env.SMTP_PORT === 465, // 465: TLS from the start; 587: STARTTLS
+    auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
+    connectionTimeout: TIMEOUT_MS,
+    greetingTimeout: TIMEOUT_MS,
+    socketTimeout: TIMEOUT_MS * 2,
+  });
+  return transporter;
+}
+
+/** Replaceable in tests. */
+export const smtpTransport = {
+  send: (m: { from: string; to: string; subject: string; text: string; html: string }) => smtp().sendMail(m),
+};
+
+/** Logs in to the SMTP server without sending anything (npm run email:check). */
+export const verifySmtp = () => smtp().verify();
+
 /**
- * Sends one transactional email through Resend (HTTPS API), or logs it in development.
+ * Sends one transactional email through the configured provider (Gmail/any SMTP, or Resend),
+ * or logs it in development.
  * Throws on failure; callers decide whether that should reach the user.
  */
 export async function sendEmail(mail: Email): Promise<void> {
   switch (env.EMAIL_PROVIDER) {
+    case 'smtp': {
+      try {
+        // The SMTP server accepts the message here, so a bad login or refused recipient fails now.
+        const info = await smtpTransport.send({ from: env.EMAIL_FROM, to: mail.to, subject: mail.subject, text: mail.text, html: mail.html });
+        if (info.rejected?.length) throw new Error(`SMTP server refused ${info.rejected.join(', ')}`);
+        logger.info(`📧 Email "${mail.kind ?? 'other'}" to ${mail.to} accepted by ${env.SMTP_HOST} (id ${info.messageId ?? '?'})`);
+        await record(mail, 'sent', { providerId: info.messageId });
+      } catch (err) {
+        await record(mail, 'failed', { error: (err as Error).message.slice(0, 500) });
+        throw err;
+      }
+      return;
+    }
     case 'resend': {
       try {
         const r = await post('https://api.resend.com/emails', { Authorization: `Bearer ${env.EMAIL_API_KEY}` }, {

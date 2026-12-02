@@ -309,3 +309,35 @@ describe('email through Resend', () => {
     }
   });
 });
+
+// ─── SMTP (Gmail via Nodemailer) ─────────────────────────────────────────────
+
+describe('email through SMTP (Gmail)', () => {
+  it('sends codes to any address through SMTP, logs them, and creates no code when the server refuses', async () => {
+    const { vi } = await import('vitest');
+    const { env } = await import('../src/config/env');
+    const email = await import('../src/services/email.service');
+    const { EmailLog } = await import('../src/models/EmailLog');
+    const { OtpChallenge } = await import('../src/modules/otp-auth');
+    const was = { provider: env.EMAIL_PROVIDER, from: env.EMAIL_FROM };
+    Object.assign(env, { EMAIL_PROVIDER: 'smtp', EMAIL_FROM: 'Khet Se <khetse.test@gmail.com>' });
+    const sent: { from: string; to: string; subject: string }[] = [];
+    const spy = vi.spyOn(email.smtpTransport, 'send').mockImplementation(async (m) => {
+      sent.push(m);
+      return { messageId: '<abc@gmail.com>', accepted: [m.to], rejected: [] } as never;
+    });
+    try {
+      await http().post('/api/auth/otp/request').send({ email: 'someone.else@gmail.test' }).expect(200);
+      expect(sent[0]).toMatchObject({ from: 'Khet Se <khetse.test@gmail.com>', to: 'someone.else@gmail.test', subject: 'Your Khet Se login code' });
+      expect(await EmailLog.findOne({ to: 'someone.else@gmail.test' }).lean()).toMatchObject({ provider: 'smtp', status: 'sent', providerId: '<abc@gmail.com>' });
+
+      spy.mockRejectedValueOnce(new Error('535-5.7.8 Username and Password not accepted'));
+      expect((await http().post('/api/auth/otp/request').send({ email: 'smtp-down@gmail.test' })).status).toBe(502);
+      expect(await OtpChallenge.countDocuments({ email: 'smtp-down@gmail.test' })).toBe(0);
+      expect(await EmailLog.findOne({ to: 'smtp-down@gmail.test' }).lean()).toMatchObject({ status: 'failed', error: expect.stringContaining('535') });
+    } finally {
+      spy.mockRestore();
+      Object.assign(env, { EMAIL_PROVIDER: was.provider, EMAIL_FROM: was.from });
+    }
+  });
+});

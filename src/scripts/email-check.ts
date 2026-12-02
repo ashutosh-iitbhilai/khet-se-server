@@ -3,15 +3,20 @@
  *
  *   npm run email:check -- you@example.com
  *
- * With Resend before a domain is verified, only the Resend account's own address can receive.
+ * Gmail (EMAIL_PROVIDER=smtp) can send to anyone; Resend without a verified domain only to the
+ * Resend account's own address.
  */
 async function main() {
   const { env } = await import('../config/env');
-  const { sendEmail, layout } = await import('../services/email.service');
+  const { sendEmail, layout, verifySmtp } = await import('../services/email.service');
   const { connectDatabase } = await import('../config/db');
   await connectDatabase(); // the attempt is written to the email log
   const to = process.argv[2];
-  console.log(`Provider: ${env.EMAIL_PROVIDER} · From: ${env.EMAIL_FROM}`);
+  console.log(`Provider: ${env.EMAIL_PROVIDER} · From: ${env.EMAIL_FROM}${env.EMAIL_PROVIDER === 'smtp' ? ` · ${env.SMTP_HOST}:${env.SMTP_PORT} as ${env.SMTP_USER}` : ''}`);
+  if (env.EMAIL_PROVIDER === 'smtp') {
+    await verifySmtp();
+    console.log('✅ Logged in to the SMTP server.');
+  }
   if (!to) throw new Error('Give an address: npm run email:check -- you@example.com');
   await sendEmail({
     to,
