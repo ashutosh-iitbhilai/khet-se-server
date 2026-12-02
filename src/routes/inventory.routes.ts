@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import * as ctrl from '../controllers/inventory.controller';
 import * as recCtrl from '../controllers/recommendation.controller';
-import { listingDetailSchema, nearbyListingsSchema } from '../validators/recommendation.validator';
+import { listingDetailSchema, listingsMapSchema, nearbyListingsSchema } from '../validators/recommendation.validator';
 import { asyncHandler } from '../utils/asyncHandler';
 import { publicCache } from '../middleware/cacheControl';
 import { validate } from '../middleware/validate';
@@ -23,6 +23,7 @@ router.get('/mine/:id', ...farmerOnly, validate(inventoryIdSchema), asyncHandler
 
 // Public marketplace: listings near a location, and a single listing.
 router.get('/', publicCache(), validate(nearbyListingsSchema), asyncHandler(recCtrl.nearbyListings));
+router.get('/map', publicCache(), validate(listingsMapSchema), asyncHandler(recCtrl.listingsMap));
 router.get('/:id', publicCache(15, 30), validate(listingDetailSchema), asyncHandler(recCtrl.listingDetail));
 
 router.post('/', ...farmerOnly, validate(createInventorySchema), asyncHandler(ctrl.create));

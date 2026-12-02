@@ -105,3 +105,33 @@ describe('nearby listings', () => {
     expect(res.body.data.item.distanceKm).toBeCloseTo(6, 0);
   });
 });
+
+describe('map of a search', () => {
+  it('returns one pin per farm that delivers the search, nearest first, with its products', async () => {
+    const near = await createFarm({ name: 'Map Near Farm', lng: eastKm(3), radiusKm: 20 });
+    const far = await createFarm({ name: 'Map Far Farm', lng: eastKm(12), radiusKm: 20 });
+    const tooSmall = await createFarm({ name: 'Map Small Radius', lng: eastKm(8), radiusKm: 5 }); // doesn't reach the customer
+    await addListing(near.token, 'okra', { price: 30 });
+    await addListing(near.token, 'onion', { price: 25 });
+    await addListing(far.token, 'okra', { price: 28 });
+    await addListing(tooSmall.token, 'okra', { price: 20 });
+
+    const res = await http().get(`/api/inventory/map?lng=${RAIPUR.lng}&lat=${RAIPUR.lat}&q=okra&radiusKm=25`);
+    expect(res.status).toBe(200);
+    const map = res.body.data;
+    expect(map).toMatchObject({ center: { lng: RAIPUR.lng, lat: RAIPUR.lat }, radiusKm: 25 });
+    const names = map.farms.map((f: { name: string }) => f.name);
+    expect(names.indexOf('Map Near Farm')).toBeLessThan(names.indexOf('Map Far Farm'));
+    expect(names).not.toContain('Map Small Radius');
+    const n = map.farms.find((f: { name: string }) => f.name === 'Map Near Farm');
+    expect(n).toMatchObject({ listingCount: 1, priceFrom: 30, location: { lat: RAIPUR.lat } });
+    expect(n.distanceKm).toBeGreaterThan(2);
+    expect(n.distanceKm).toBeLessThan(4);
+    expect(n.listings[0]).toMatchObject({ productName: 'Okra', price: 30 });
+    expect(map.totals.farms).toBe(map.farms.length);
+
+    // A smaller search radius leaves the far farm out.
+    const small = (await http().get(`/api/inventory/map?lng=${RAIPUR.lng}&lat=${RAIPUR.lat}&q=okra&radiusKm=6`).expect(200)).body.data;
+    expect(small.farms.map((f: { name: string }) => f.name)).not.toContain('Map Far Farm');
+  });
+});

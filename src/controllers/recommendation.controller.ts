@@ -22,6 +22,11 @@ export async function nearbyListings(req: Request, res: Response) {
   res.json({ success: true, data: items, meta });
 }
 
+/** GET /inventory/map — the farms selling a search, with locations, for the map. */
+export async function listingsMap(req: Request, res: Response) {
+  res.json({ success: true, data: await rec.listingsMap(req.query as unknown as NearbyListingsQuery) });
+}
+
 /** GET /recommendations/products — listings ranked by the weighted recommendation score. */
 export async function recommendedProducts(req: Request, res: Response) {
   const q = { ...(req.query as unknown as NearbyListingsQuery), sort: 'recommended' as const };

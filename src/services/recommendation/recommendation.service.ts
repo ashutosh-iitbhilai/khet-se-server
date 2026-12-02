@@ -10,6 +10,7 @@
  *
  * Kept independent of HTTP so it can be tuned or replaced (e.g. learning-to-rank) later.
  */
+import { Farm } from '../../models/Farm';
 import { RECOMMENDATION, radiusSteps, type Weights } from '../../config/recommendation';
 import { cache } from '../../config/cache';
 import { pageMeta } from '../../utils/pagination';
@@ -277,5 +278,69 @@ async function computeNearbyFarms(q: NearbyFarmersQuery) {
   return {
     items,
     meta: { ...pageMeta(q.page, q.limit, scored.length), radiusKm, expanded: radiusKm > steps[0], sort: q.sort },
+  };
+}
+
+// ─── Map of a search (customer side) ─────────────────────────────────────────
+
+/**
+ * Where the farms selling a search are: one pin per farm that delivers to the customer, with
+ * its distance and matching products. Searches up to the requested radius (or the maximum), so
+ * the map can show how many farms are within any smaller circle without asking again.
+ */
+export async function listingsMap(q: NearbyListingsQuery) {
+  const key = cacheKey('listings-map', { ...q, page: 1, limit: 0, sort: 'distance' });
+  const cached = await cache.get<Awaited<ReturnType<typeof buildListingsMap>>>(key);
+  if (cached) return cached;
+  const result = await buildListingsMap(q);
+  await cache.set(key, result, RECOMMENDATION.cacheTtlSeconds);
+  return result;
+}
+
+async function buildListingsMap(q: NearbyListingsQuery) {
+  const radiusKm = Math.min(q.radiusKm ?? RECOMMENDATION.maxRadiusKm, RECOMMENDATION.maxRadiusKm);
+  const rows = await fetchListingCandidates(q.lng, q.lat, radiusKm, q);
+  const farmIds = [...new Set(rows.map((r) => String(r.farm)))];
+  const locations = new Map(
+    (await Farm.find({ _id: { $in: farmIds } }, 'location').lean()).map((f) => [String(f._id), { lng: f.location.coordinates[0], lat: f.location.coordinates[1] }]),
+  );
+
+  const byFarm = new Map<string, RawListing[]>();
+  for (const r of rows) byFarm.set(String(r.farm), [...(byFarm.get(String(r.farm)) ?? []), r]);
+
+  const farms = [...byFarm.entries()]
+    .filter(([id]) => locations.has(id))
+    .map(([id, ls]) => {
+      const f = ls[0]!;
+      const listings = [...ls].sort((a, b) => a.price - b.price);
+      return {
+        id,
+        name: f.farmDoc.name,
+        village: f.farmDoc.address?.village,
+        district: f.farmDoc.address?.district,
+        image: f.farmDoc.images?.[0] ?? null,
+        location: locations.get(id)!,
+        distanceKm: round(f.distance / 1000, 1),
+        deliveryRadiusKm: f.farmDoc.deliveryRadiusKm,
+        farmer: toFarmerInfo(f.farmerDoc),
+        listingCount: listings.length,
+        priceFrom: listings[0]!.price,
+        listings: listings.slice(0, 5).map((l) => ({
+          id: String(l._id),
+          productName: l.productName,
+          price: l.price,
+          unit: l.unit,
+          packSizeGrams: l.packSizeGrams,
+          image: l.images?.[0] ?? l.productDoc.image,
+        })),
+      };
+    })
+    .sort((a, b) => a.distanceKm - b.distanceKm);
+
+  return {
+    center: { lng: q.lng, lat: q.lat },
+    radiusKm,
+    farms,
+    totals: { farms: farms.length, listings: farms.reduce((n, f) => n + f.listingCount, 0) },
   };
 }
