@@ -80,6 +80,15 @@ export interface ListingSource {
   organicClaim: boolean;
   /** Traceability code of the harvest batch on sale. */
   activeBatchCode?: string;
+  photoChecks?: { status: string; source?: string; distanceM?: number }[];
+}
+
+/** "Photo taken at the farm": every photo checked has a location at the farm, none elsewhere. */
+export function photoVerification(checks?: { status: string; source?: string }[]) {
+  if (!checks?.length || checks.some((c) => c.status === 'away')) return null;
+  const at = checks.filter((c) => c.status === 'at_farm');
+  if (!at.length) return null;
+  return { verified: true, by: at.some((c) => c.source === 'photo') ? ('photo' as const) : ('device' as const) };
 }
 
 export function publicListing(
@@ -112,6 +121,7 @@ export function publicListing(
     images: l.images ?? [],
     organicClaim: l.organicClaim,
     batchCode: l.activeBatchCode,
+    photoGeo: photoVerification(l.photoChecks),
     farm,
     farmer,
     distanceKm,

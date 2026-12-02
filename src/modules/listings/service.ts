@@ -23,6 +23,8 @@ import { logger } from '../../utils/logger';
 import { recordAudit, type Actor } from '../../core/audit';
 import { availableActions, history, transition, WorkflowEvent } from '../../core/workflow';
 import * as verification from '../../core/verification';
+import { checkPhotos, formatDistance, type DeviceFix } from '../../services/photo-geo.service';
+import { fromPoint } from '../../core/geo';
 import { ProductBatch, type IProductBatch } from './batch.model';
 import { REVALIDATION, batchQualityWorkflow, listingWorkflow, qualityModeFor, type BatchState, type ListingState } from './definitions';
 
@@ -341,6 +343,8 @@ export async function validateListing(listingId: Types.ObjectId | string, sessio
   if (listing.unit === 'packet' && !listing.packSizeGrams) problems.push('enter the packet weight');
   if (batches === 0) problems.push('add a harvest batch');
   if (!listing.images?.length) problems.push('add a photo of your produce');
+  const away = listing.photoChecks?.find((c) => c.status === 'away');
+  if (away) problems.push(`a photo was taken ${formatDistance(away.distanceM ?? 0)} from your farm: take one at the farm`);
   if (problems.length) {
     await listingTransition(listing._id, 'validation_failed', SYSTEM, { reason: `Please fix: ${problems.join('; ')}`, session });
     return;
@@ -350,6 +354,7 @@ export async function validateListing(listingId: Types.ObjectId | string, sessio
 }
 
 export interface DraftInput {
+  photoDevice?: DeviceFix[];
   farm?: string;
   product: string;
   price: number;
@@ -394,6 +399,8 @@ export async function createDraft(userId: string, input: DraftInput) {
     packaging: input.packaging,
     description: input.description,
     images: input.images ?? [],
+    // Drafts may hold a photo taken elsewhere; validation then asks for one taken at the farm.
+    photoChecks: input.images?.length ? await checkPhotos(input.images, fromPoint(farm.location), input.photoDevice) : undefined,
     quantityAvailable: 0,
     isActive: false,
     organicClaim: false,

@@ -1,3 +1,4 @@
+import { checkPhotos } from './photo-geo.service';
 import { escapeRegex } from '../utils/pagination';
 import { Farm, type FarmDocument } from '../models/Farm';
 import { Inventory } from '../models/Inventory';
@@ -44,7 +45,8 @@ export async function create(userId: string, input: FarmInput) {
 
   await assertNameFree(farmer._id, input.name);
   const { location, ...rest } = input;
-  const farm = await Farm.create({ ...rest, farmer: farmer._id, location: toPoint(location.lng, location.lat) });
+  const photoChecks = rest.images?.length ? await checkPhotos(rest.images, location) : undefined;
+  const farm = await Farm.create({ ...rest, photoChecks, farmer: farmer._id, location: toPoint(location.lng, location.lat) });
   // New farms start PENDING verification; they open a review case if the farmer has applied.
   await onFarmCreated(farm._id);
   void invalidateRecommendations();
@@ -59,6 +61,10 @@ export async function update(userId: string, farmId: string, input: Partial<Farm
   farm.set(rest);
   if (address) farm.set('address', { ...farm.toObject().address, ...address });
   if (location) farm.location = toPoint(location.lng, location.lat);
+  // Farm photos are compared with the pinned location; the reviewer sees the result.
+  if (rest.images || location) {
+    farm.set('photoChecks', farm.images.length ? await checkPhotos(farm.images, { lng: farm.location.coordinates[0], lat: farm.location.coordinates[1] }) : undefined);
+  }
   await farm.save();
 
   // Keep denormalised listing fields in sync so geo queries stay correct.

@@ -22,8 +22,9 @@ export function signUpload(kind: UploadKind, userId: string) {
   const params: Record<string, string | number> = {
     folder: `${FOLDERS[kind]}/${userId}`,
     timestamp,
-    // Resize on upload so oversized phone photos never reach storage.
-    transformation: 'c_limit,w_2000,h_2000,q_auto:good',
+    // Farm and produce photos keep their original (with its GPS tag) so the server can check
+    // where they were taken (photo-geo.service). Customers get resized copies at display time.
+    ...(kind === 'certificate' ? { transformation: 'c_limit,w_2000,h_2000,q_auto:good' } : {}),
     // Signed, so the browser can't change them: Cloudinary rejects anything that isn't one of these.
     allowed_formats: 'jpg,jpeg,png,webp',
   };

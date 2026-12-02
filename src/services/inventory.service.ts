@@ -1,3 +1,5 @@
+import { checkPhotos, formatDistance, type DeviceFix } from './photo-geo.service';
+import { fromPoint } from '../core/geo';
 import type { FilterQuery, Types } from 'mongoose';
 import { Inventory, type IInventory, type InventoryDocument } from '../models/Inventory';
 import { Farm } from '../models/Farm';
@@ -84,6 +86,20 @@ export async function getMine(userId: string, id: string): Promise<InventoryDocu
   return item;
 }
 
+/**
+ * Where each photo was taken vs the farm. A photo taken away from the farm is refused: customers
+ * must see the farmer's own produce, photographed at the farm.
+ */
+async function farmPhotoChecks(images: string[], farmLocation: { coordinates: [number, number] }, devices?: DeviceFix[]) {
+  const checks = await checkPhotos(images, fromPoint(farmLocation), devices);
+  const away = checks.find((c) => c.status === 'away');
+  if (away) {
+    const msg = `A photo was taken ${formatDistance(away.distanceM ?? 0)} from your farm. Take the photo of your produce at the farm.`;
+    throw new ApiError(400, 'PHOTO_AWAY', msg, [{ field: 'images', message: msg }]);
+  }
+  return checks;
+}
+
 export async function create(userId: string, input: InventoryInput) {
   const farmer = await requireFarmer(userId);
 
@@ -109,9 +125,11 @@ export async function create(userId: string, input: InventoryInput) {
   }
   await assertOrganicAllowed(farmer._id, input.organicClaim);
 
-  const { farm: _f, product: _p, ...rest } = input;
+  const { farm: _f, product: _p, photoDevice, ...rest } = input;
+  const photoChecks = rest.images?.length ? await farmPhotoChecks(rest.images, farm.location, photoDevice) : undefined;
   const doc = await Inventory.create({
     ...rest,
+    photoChecks,
     // Clear fields that do not apply to this product type.
     ...(product.type === 'fresh'
       ? { processedDate: undefined, expiryDate: undefined }
@@ -161,7 +179,8 @@ export async function update(userId: string, id: string, input: InventoryUpdate)
   if (input.organicClaim) await assertOrganicAllowed(item.farmer as Types.ObjectId, true);
 
   // Harvest dates, the organic claim and on/off belong to batches and the listing workflow.
-  const { harvestDate, processedDate, expiryDate, organicClaim, isActive, quantityWas, quantityAvailable, ...offer } = input;
+  const { harvestDate, processedDate, expiryDate, organicClaim, isActive, quantityWas, quantityAvailable, photoDevice, ...offer } = input;
+  if (offer.images) item.set('photoChecks', await farmPhotoChecks(offer.images, item.farmLocation, photoDevice));
   // Stock is written atomically and only if unchanged since the farmer loaded it.
   if (quantityAvailable !== undefined && quantityAvailable !== item.quantityAvailable) {
     if (quantityWas !== undefined && quantityWas !== item.quantityAvailable) throw stockChanged(item.quantityAvailable);

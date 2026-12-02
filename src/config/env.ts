@@ -81,6 +81,8 @@ const envSchema = z.object({
   CLOUDINARY_API_SECRET: z.string().optional().default(''),
   OSRM_URL: z.string().url().default('https://router.project-osrm.org'),
   // Hours a farmer has to accept a new order before it is cancelled and its stock released.
+  // A farm or produce photo counts as taken at the farm within this distance of it (metres).
+  PHOTO_GEO_MAX_M: z.coerce.number().int().min(100).max(20000).default(1000),
   FARMER_ACCEPT_HOURS: z.coerce.number().min(1).max(168).default(24),
   // Khet Se takes cash on delivery only. Online payment (Razorpay) is offered only when this is
   // "true" AND the keys below are set; the keys alone still let old online orders reconcile.

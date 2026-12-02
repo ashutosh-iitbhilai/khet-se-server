@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { UNITS } from '../models/Product';
-import { dateInput, idParams, imageRef, objectId, pagination } from './common';
+import { dateInput, idParams, imageRef, latitude, longitude, objectId, pagination } from './common';
 
 const quantity = z.coerce.number().min(0, 'Quantity cannot be negative').max(100000);
 
@@ -10,6 +10,12 @@ const ownPhotos = z
   .min(1, 'Add at least one photo of your produce')
   .max(6, 'At most 6 photos')
   .refine((list) => list.every((u) => !u.startsWith('/images/')), 'Use your own photo of the produce, not the catalogue picture');
+
+/** Where the phone was when the farmer took each photo in the app (used if the photo has no GPS tag). */
+export const photoDevice = z
+  .array(z.object({ url: z.string().trim().url().max(500), lat: latitude, lng: longitude, accuracyM: z.coerce.number().min(0).max(100000).optional() }))
+  .max(6)
+  .optional();
 
 const inventoryBody = z.object({
   farm: objectId.optional(), // defaults to the farmer's only farm
@@ -25,6 +31,7 @@ const inventoryBody = z.object({
   packaging: z.string().trim().max(120).optional(),
   description: z.string().trim().max(600).optional(),
   images: ownPhotos,
+  photoDevice,
   organicClaim: z.boolean().optional(),
   isActive: z.boolean().optional(),
 });

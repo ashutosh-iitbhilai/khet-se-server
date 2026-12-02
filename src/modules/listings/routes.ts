@@ -4,6 +4,7 @@ import { authenticate, authorize } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { dateInput, imageRef, objectId } from '../../validators/common';
+import { photoDevice } from '../../validators/inventory.validator';
 import { idempotent } from '../../core/idempotency';
 import { UNITS } from '../../models/Product';
 import * as svc from './service';
@@ -58,6 +59,7 @@ const draftBody = z.object({
   packaging: z.string().trim().max(120).optional(),
   description: z.string().trim().max(600).optional(),
   images: z.array(imageRef).max(6).optional(),
+  photoDevice,
 });
 
 const listingRoutes = Router();

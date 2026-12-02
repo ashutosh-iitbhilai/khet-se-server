@@ -38,6 +38,8 @@ export interface IInventory {
 
   description?: string;
   images: string[];
+  /** Where each photo was taken vs the farm (photo-geo.service). */
+  photoChecks?: { url: string; status: 'at_farm' | 'away' | 'no_location'; source?: 'photo' | 'device'; lat?: number; lng?: number; distanceM?: number; takenAt?: Date }[];
   /** Copied from the batch on sale; true only for a farmer with a verified organic certificate. */
   organicClaim: boolean;
   /**
@@ -84,6 +86,15 @@ const inventorySchema = new Schema<IInventory>(
 
     description: { type: String, trim: true, maxlength: 600 },
     images: { type: [String], default: [] },
+    photoChecks: {
+      type: [
+        new Schema(
+          { url: String, status: { type: String, enum: ['at_farm', 'away', 'no_location'] }, source: { type: String, enum: ['photo', 'device'] }, lat: Number, lng: Number, distanceM: Number, takenAt: Date },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
+    },
     organicClaim: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },
     workflow: workflowField(listingWorkflow),

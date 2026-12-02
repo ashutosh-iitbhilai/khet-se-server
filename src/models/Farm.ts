@@ -19,6 +19,8 @@ export interface IFarm {
   location: GeoPoint;
   areaAcres?: number;
   images: string[];
+  /** Where each farm photo was taken vs the pinned location (photo-geo.service). */
+  photoChecks?: { url: string; status: 'at_farm' | 'away' | 'no_location'; source?: 'photo' | 'device'; lat?: number; lng?: number; distanceM?: number; takenAt?: Date }[];
   deliveryRadiusKm: number;
   deliveryAvailable: boolean;
   pickupAvailable: boolean;
@@ -51,6 +53,15 @@ const farmSchema = new Schema<IFarm>(
       type: [String],
       default: [],
       validate: { validator: (v: string[]) => v.length <= 8, message: 'At most 8 farm images' },
+    },
+    photoChecks: {
+      type: [
+        new Schema(
+          { url: String, status: { type: String, enum: ['at_farm', 'away', 'no_location'] }, source: { type: String, enum: ['photo', 'device'] }, lat: Number, lng: Number, distanceM: Number, takenAt: Date },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
     },
     deliveryRadiusKm: { type: Number, default: 8, min: 1, max: 50 },
     deliveryAvailable: { type: Boolean, default: true },

@@ -81,7 +81,7 @@ export interface RawFarm {
 const LISTING_FIELDS = {
   product: 1, farm: 1, farmer: 1, productName: 1, productType: 1, category: 1, price: 1, unit: 1, packSizeGrams: 1,
   quantityAvailable: 1, minOrderQty: 1, harvestDate: 1, processedDate: 1, expiryDate: 1, packaging: 1,
-  images: { $slice: ['$images', 1] }, organicClaim: 1,
+  images: { $slice: ['$images', 1] }, organicClaim: 1, 'photoChecks.status': 1, 'photoChecks.source': 1,
 } as const;
 
 const unique = (ids: Types.ObjectId[]) => [...new Set(ids.map(String))].map((id) => new Types.ObjectId(id));

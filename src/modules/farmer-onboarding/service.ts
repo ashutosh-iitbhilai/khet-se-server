@@ -587,8 +587,11 @@ const EARTH_RADIUS_M = 6_378_100;
  */
 export async function duplicateWarnings(farmerId: Types.ObjectId, personal: Answers): Promise<string[]> {
   const warnings: string[] = [];
-  const farms = await Farm.find({ farmer: farmerId, location: { $exists: true } }, 'name location').lean();
+  const farms = await Farm.find({ farmer: farmerId, location: { $exists: true } }, 'name location photoChecks').lean();
   for (const f of farms) {
+    for (const c of f.photoChecks ?? []) {
+      if (c.status === 'away') warnings.push(`A photo of “${f.name}” was taken ${c.distanceM && c.distanceM >= 1000 ? `${(c.distanceM / 1000).toFixed(1)} km` : `${c.distanceM} m`} from the pinned farm location${c.source === 'device' ? ' (phone location)' : ''}. Check the location is right.`);
+    }
     const near = await Farm.find(
       { farmer: { $ne: farmerId }, location: { $geoWithin: { $centerSphere: [f.location.coordinates, 100 / EARTH_RADIUS_M] } } },
       'name farmer location',

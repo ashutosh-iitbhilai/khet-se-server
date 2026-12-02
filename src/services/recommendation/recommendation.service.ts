@@ -11,6 +11,7 @@
  * Kept independent of HTTP so it can be tuned or replaced (e.g. learning-to-rank) later.
  */
 import { Farm } from '../../models/Farm';
+import { photoVerification } from '../listing.mapper';
 import { RECOMMENDATION, radiusSteps, type Weights } from '../../config/recommendation';
 import { cache } from '../../config/cache';
 import { pageMeta } from '../../utils/pagination';
@@ -107,6 +108,7 @@ function scoreListings(rows: RawListing[], radiusKm: number, now = new Date()) {
       packaging: l.packaging,
       images: l.images ?? [],
       organicClaim: l.organicClaim,
+      photoGeo: photoVerification((l as { photoChecks?: { status: string; source?: string }[] }).photoChecks),
       farm: {
         id: String(l.farmDoc._id),
         name: l.farmDoc.name,
