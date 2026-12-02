@@ -267,34 +267,34 @@ describe('continue with Google', () => {
   });
 });
 
-// ─── SMTP (Nodemailer) ───────────────────────────────────────────────────────
+// ─── Resend ──────────────────────────────────────────────────────────────────
 
-describe('email through SMTP (Nodemailer)', () => {
-  it('sends codes through the SMTP server, and a refused send creates no code', async () => {
+describe('email through Resend', () => {
+  it('sends codes through resend.com, and a refused send creates no code', async () => {
     const { vi } = await import('vitest');
     const { env } = await import('../src/config/env');
-    const email = await import('../src/services/email.service');
-    const was = { provider: env.EMAIL_PROVIDER, from: env.EMAIL_FROM };
-    Object.assign(env, { EMAIL_PROVIDER: 'smtp', EMAIL_FROM: 'Khet Se <khetse.test@gmail.com>' });
-    const sent: { from: string; to: string; subject: string }[] = [];
-    const spy = vi.spyOn(email.smtpTransport, 'send').mockImplementation(async (m) => {
-      sent.push(m);
-      return { accepted: [m.to], rejected: [] } as never;
+    const was = { provider: env.EMAIL_PROVIDER, key: env.EMAIL_API_KEY, from: env.EMAIL_FROM };
+    Object.assign(env, { EMAIL_PROVIDER: 'resend', EMAIL_API_KEY: 're_test', EMAIL_FROM: 'Khet Se <onboarding@resend.dev>' });
+    const calls: { url: string; auth: string; body: { from: string; to: string[]; subject: string } }[] = [];
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      calls.push({ url: String(url), auth: String((init?.headers as Record<string, string>).Authorization), body: JSON.parse(String(init?.body)) });
+      return new Response(JSON.stringify({ id: 'email_1' }), { status: 200 });
     });
     try {
-      await http().post('/api/auth/otp/request').send({ email: 'smtp-user@test.khetse' }).expect(200);
-      expect(sent).toHaveLength(1);
-      expect(sent[0]).toMatchObject({ from: 'Khet Se <khetse.test@gmail.com>', to: 'smtp-user@test.khetse' });
-      expect(sent[0]!.subject).toMatch(/^\d{6} is your Khet Se login code$/);
+      await http().post('/api/auth/otp/request').send({ email: 'resend-user@test.khetse' }).expect(200);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ url: 'https://api.resend.com/emails', auth: 'Bearer re_test', body: { from: 'Khet Se <onboarding@resend.dev>', to: ['resend-user@test.khetse'] } });
+      expect(calls[0]!.body.subject).toMatch(/^\d{6} is your Khet Se login code$/);
 
-      spy.mockRejectedValueOnce(new Error('535 Username and Password not accepted'));
-      const failed = await http().post('/api/auth/otp/request').send({ email: 'smtp-fail@test.khetse' });
+      // Resend refuses (e.g. a recipient outside the test mode): the user sees "try again", no code exists.
+      spy.mockResolvedValueOnce(new Response(JSON.stringify({ message: 'You can only send testing emails to your own email address' }), { status: 403 }));
+      const failed = await http().post('/api/auth/otp/request').send({ email: 'resend-fail@test.khetse' });
       expect(failed.status).toBe(502);
       const { OtpChallenge } = await import('../src/modules/otp-auth');
-      expect(await OtpChallenge.countDocuments({ email: 'smtp-fail@test.khetse' })).toBe(0);
+      expect(await OtpChallenge.countDocuments({ email: 'resend-fail@test.khetse' })).toBe(0);
     } finally {
       spy.mockRestore();
-      Object.assign(env, { EMAIL_PROVIDER: was.provider, EMAIL_FROM: was.from });
+      Object.assign(env, { EMAIL_PROVIDER: was.provider, EMAIL_API_KEY: was.key, EMAIL_FROM: was.from });
     }
   });
 });

@@ -135,7 +135,7 @@ describe('OTP login by email', () => {
   it('does not create a code when the email cannot be sent', async () => {
     const email = uniqueEmail();
     const was = { provider: env.EMAIL_PROVIDER, key: env.EMAIL_API_KEY };
-    Object.assign(env, { EMAIL_PROVIDER: 'brevo', EMAIL_API_KEY: 'test-key' });
+    Object.assign(env, { EMAIL_PROVIDER: 'resend', EMAIL_API_KEY: 'test-key' });
     const spy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('provider down'));
     try {
       const res = await requestCode(email);

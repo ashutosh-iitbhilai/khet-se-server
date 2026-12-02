@@ -3,11 +3,11 @@
 Status: implemented and tested.
 - Server: 181/181 tests (17 for codes by email: login, sign-up and password reset).
 - Client: 23/23 tests, typecheck clean.
-- Checked in the browser: a login code sent to a real inbox through Brevo, the forgot-password page, the cash-on-delivery checkout, the inbox, and "mark all as read".
+- Checked in the browser: the login and forgot-password pages, the cash-on-delivery checkout, the inbox, and "mark all as read".
 
 ## 1. Login and forgot password with a code by email (`src/modules/otp-auth`)
 
-Codes go by **email** (Brevo), not SMS. Mobile numbers are not used for codes.
+Codes go by **email** (Resend), not SMS. Mobile numbers are not used for codes.
 
 **Every account has an email** (required in the user model):
 
