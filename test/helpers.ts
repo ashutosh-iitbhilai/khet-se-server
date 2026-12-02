@@ -99,7 +99,7 @@ export async function addListing(token: string, slug: string, opts: Record<strin
   const res = await http()
     .post('/api/inventory')
     .set(auth(token))
-    .send({ product, price: 40, unit: p!.defaultUnit, quantityAvailable: 50, ...dates, ...opts });
+    .send({ product, price: 40, unit: p!.defaultUnit, quantityAvailable: 50, images: [PRODUCE_PHOTO], ...dates, ...opts });
   if (res.status !== 201) throw new Error(`listing failed: ${res.status} ${JSON.stringify(res.body)}`);
   return res.body.data.item.id as string;
 }
@@ -145,6 +145,9 @@ export async function createAdmin(name = 'Ops Admin') {
   const res = await http().post('/api/auth/login').send({ identifier: phone, password: 'admin-pass-123' });
   return { token: res.body.data.token as string, id: res.body.data.user.id as string, phone };
 }
+
+/** The farmer's own produce photo (new listings need at least one). */
+export const PRODUCE_PHOTO = 'https://res.cloudinary.com/demo/image/upload/v1/khet-se/products/tomatoes.jpg';
 
 /** A photo URL on an allowed image host (farms need at least one photo to apply). */
 export const FARM_PHOTO = 'https://res.cloudinary.com/demo/image/upload/sample.jpg';

@@ -4,7 +4,7 @@
  * and the migration of existing listings.
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { addListing, auth, createAdmin, createCustomer, createFarm, http, placeOrder, productId, RAIPUR, useDatabase } from './helpers';
+import { addListing, auth, createAdmin, createCustomer, createFarm, http, placeOrder, productId, PRODUCE_PHOTO, RAIPUR, useDatabase } from './helpers';
 import { env } from '../src/config/env';
 import { Inventory } from '../src/models/Inventory';
 import { Order } from '../src/models/Order';
@@ -58,7 +58,7 @@ describe('listings and batches (self-declared quality)', () => {
     const organic = await addBatch(f.token, id, { harvestDate: day(0), quantity: 5, organicClaim: true });
     expect(organic.status).toBe(400);
     expect(organic.body.error.details[0].field).toBe('organicClaim');
-    expect((await http().post('/api/inventory').set(auth(f.token)).send({ product: await productId('carrot'), price: 30, unit: 'kg', quantityAvailable: 5, harvestDate: day(0), organicClaim: true })).status).toBe(400);
+    expect((await http().post('/api/inventory').set(auth(f.token)).send({ images: [PRODUCE_PHOTO], product: await productId('carrot'), price: 30, unit: 'kg', quantityAvailable: 5, harvestDate: day(0), organicClaim: true })).status).toBe(400);
     expect(await Inventory.exists({ farm: f.farmId, productName: 'Carrot' })).toBeNull(); // nothing half-created
   });
 
@@ -88,7 +88,7 @@ describe('listings and batches (self-declared quality)', () => {
 
   it('saves drafts that are never shown, and asks for a harvest before validation passes', async () => {
     const f = await createFarm();
-    const draft = await http().post('/api/listings').set(auth(f.token)).send({ product: await productId('carrot'), price: 35, unit: 'kg' });
+    const draft = await http().post('/api/listings').set(auth(f.token)).send({ product: await productId('carrot'), price: 35, unit: 'kg', images: [PRODUCE_PHOTO] });
     expect(draft.status).toBe(201);
     expect(draft.body.data.state).toBe('DRAFT');
     const id = draft.body.data.id as string;
@@ -101,6 +101,25 @@ describe('listings and batches (self-declared quality)', () => {
     expect(live.state).toBe('PUBLISHED');
     expect(live.history.map((h: { to: string }) => h.to)).toEqual(['DRAFT', 'SUBMITTED', 'VALIDATING', 'ACTION_REQUIRED', 'SUBMITTED', 'VALIDATING', 'QUALITY_REVIEW', 'APPROVED', 'PUBLISHED']);
     expect((await Inventory.findById(id).lean())!.quantityAvailable).toBe(12);
+  });
+
+  it('asks for the farmer’s own photo before a product goes on sale', async () => {
+    const f = await createFarm();
+    const product = await productId('cabbage');
+    const noPhoto = await http().post('/api/inventory').set(auth(f.token)).send({ product, price: 25, unit: 'piece', quantityAvailable: 10, harvestDate: day(0) });
+    expect(noPhoto.status).toBe(400);
+    expect(noPhoto.body.error.details[0]).toMatchObject({ field: 'images', message: 'Required' });
+    const empty = await http().post('/api/inventory').set(auth(f.token)).send({ product, price: 25, unit: 'piece', quantityAvailable: 10, harvestDate: day(0), images: [] });
+    expect(empty.body.error.details[0].message).toBe('Add at least one photo of your produce');
+    const stock = await http().post('/api/inventory').set(auth(f.token)).send({ product, price: 25, unit: 'piece', quantityAvailable: 10, harvestDate: day(0), images: ['/images/products/cabbage.jpg'] });
+    expect(stock.body.error.details[0].message).toBe('Use your own photo of the produce, not the catalogue picture');
+    // A draft may be saved without photos, but can't pass validation.
+    const draft = await http().post('/api/listings').set(auth(f.token)).send({ product, price: 25, unit: 'piece' });
+    const submitted = await http().post(`/api/listings/${draft.body.data.id}/submit`).set(auth(f.token)).expect(200);
+    expect(submitted.body.data.reason).toContain('add a photo of your produce');
+    // An existing listing can't drop its last photo.
+    const id = await addListing(f.token, 'onion');
+    expect((await http().put(`/api/inventory/${id}`).set(auth(f.token)).send({ images: [] })).status).toBe(400);
   });
 
   it('pauses and publishes through the workflow, including the old on/off switch and farm pause', async () => {

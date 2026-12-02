@@ -4,6 +4,13 @@ import { dateInput, idParams, imageRef, objectId, pagination } from './common';
 
 const quantity = z.coerce.number().min(0, 'Quantity cannot be negative').max(100000);
 
+/** The farmer's own photos of this produce: at least one, never the catalogue's stock picture. */
+const ownPhotos = z
+  .array(imageRef)
+  .min(1, 'Add at least one photo of your produce')
+  .max(6, 'At most 6 photos')
+  .refine((list) => list.every((u) => !u.startsWith('/images/')), 'Use your own photo of the produce, not the catalogue picture');
+
 const inventoryBody = z.object({
   farm: objectId.optional(), // defaults to the farmer's only farm
   product: objectId,
@@ -17,7 +24,7 @@ const inventoryBody = z.object({
   expiryDate: dateInput.optional(),
   packaging: z.string().trim().max(120).optional(),
   description: z.string().trim().max(600).optional(),
-  images: z.array(imageRef).max(6).optional(),
+  images: ownPhotos,
   organicClaim: z.boolean().optional(),
   isActive: z.boolean().optional(),
 });

@@ -146,7 +146,7 @@ async function seed(demoPassword?: string) {
   const { syncFarmer } = await import('../modules/farmer-onboarding');
 
   const password = demoPassword || `Demo-${crypto.randomInt(1000, 9999)}-${crypto.randomBytes(3).toString('hex')}`;
-  const products = new Map((await Product.find({}, 'slug type defaultUnit').lean()).map((p) => [p.slug, p]));
+  const products = new Map((await Product.find({}, 'slug type defaultUnit image').lean()).map((p) => [p.slug, p]));
   const today = new Date();
   let madeFarms = 0;
   let madeListings = 0;
@@ -182,7 +182,8 @@ async function seed(demoPassword?: string) {
         p.type === 'fresh'
           ? { harvestDate: new Date(today.getTime() - (madeListings % 2) * 86_400_000) }
           : { processedDate: new Date(today.getTime() - 10 * 86_400_000), expiryDate: new Date(today.getTime() + 180 * 86_400_000), packSizeGrams: 200 };
-      await inventory.create(userId, { farm: String(farm._id), product: String(p._id), price, unit: p.defaultUnit, quantityAvailable: qty, ...dates } as never);
+      // Real farmers must upload their own photo; demo farmers use the catalogue picture.
+      await inventory.create(userId, { farm: String(farm._id), product: String(p._id), price, unit: p.defaultUnit, quantityAvailable: qty, images: [p.image], ...dates } as never);
       madeListings++;
     }
   }

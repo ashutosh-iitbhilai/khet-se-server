@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Inventory } from '../src/models/Inventory';
-import { addListing, auth, createFarm, eastKm, http, productId, registerUser, useDatabase } from './helpers';
+import { addListing, auth, createFarm, eastKm, http, productId, PRODUCE_PHOTO, registerUser, useDatabase } from './helpers';
 
 useDatabase();
 
@@ -21,7 +21,7 @@ describe('farmer onboarding', () => {
 
   it('requires a farm before listing products', async () => {
     const f = await registerUser('farmer');
-    const res = await http().post('/api/inventory').set(auth(f.token)).send({ product: await productId('tomato'), price: 40, unit: 'kg', quantityAvailable: 10, harvestDate: new Date().toISOString() });
+    const res = await http().post('/api/inventory').set(auth(f.token)).send({ images: [PRODUCE_PHOTO], product: await productId('tomato'), price: 40, unit: 'kg', quantityAvailable: 10, harvestDate: new Date().toISOString() });
     expect(res.status).toBe(400);
   });
 
@@ -44,12 +44,12 @@ describe('inventory rules', () => {
     const { token } = await createFarm();
     const tomato = await productId('tomato');
     const future = new Date(Date.now() + 3 * 86400000).toISOString();
-    const r1 = await http().post('/api/inventory').set(auth(token)).send({ product: tomato, price: 40, unit: 'kg', quantityAvailable: 10, harvestDate: future });
+    const r1 = await http().post('/api/inventory').set(auth(token)).send({ images: [PRODUCE_PHOTO], product: tomato, price: 40, unit: 'kg', quantityAvailable: 10, harvestDate: future });
     expect(r1.status).toBe(400);
     expect(r1.body.error.details[0].field).toBe('harvestDate');
 
     const chilli = await productId('dried-red-chilli');
-    const r2 = await http().post('/api/inventory').set(auth(token)).send({ product: chilli, price: 90, unit: 'packet', quantityAvailable: 10, processedDate: new Date().toISOString(), expiryDate: '2020-01-01' });
+    const r2 = await http().post('/api/inventory').set(auth(token)).send({ images: [PRODUCE_PHOTO], product: chilli, price: 90, unit: 'packet', quantityAvailable: 10, processedDate: new Date().toISOString(), expiryDate: '2020-01-01' });
     expect(r2.status).toBe(400);
     expect(r2.body.error.details.map((d: { field: string }) => d.field)).toEqual(expect.arrayContaining(['expiryDate', 'packSizeGrams']));
   });

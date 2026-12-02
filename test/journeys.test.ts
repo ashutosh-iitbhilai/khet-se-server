@@ -5,7 +5,7 @@
  */
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { app, auth, createAdmin, eastKm, FARM_PHOTO, http, northKm, productId, RAIPUR, useDatabase } from './helpers';
+import { app, auth, createAdmin, eastKm, FARM_PHOTO, http, northKm, productId, RAIPUR, useDatabase, PRODUCE_PHOTO } from './helpers';
 import { testOutbox } from '../src/services/email.service';
 
 useDatabase();
@@ -62,7 +62,7 @@ describe('journey: farmer gets ready to sell', () => {
     // Produce can be prepared before approval but is not shown to anyone yet.
     const listing = ok(
       await http().post('/api/inventory').set(auth(token))
-        .send({ product: await productId('spinach'), price: 30, unit: 'bunch', quantityAvailable: 40, harvestDate: new Date().toISOString().slice(0, 10) }),
+        .send({ images: [PRODUCE_PHOTO], product: await productId('spinach'), price: 30, unit: 'bunch', quantityAvailable: 40, harvestDate: new Date().toISOString().slice(0, 10) }),
       201,
     );
     const listingId = listing.body.data.item.id as string;

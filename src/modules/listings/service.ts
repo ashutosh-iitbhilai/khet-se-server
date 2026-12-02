@@ -340,6 +340,7 @@ export async function validateListing(listingId: Types.ObjectId | string, sessio
   if (!(listing.price >= 1)) problems.push('set a price');
   if (listing.unit === 'packet' && !listing.packSizeGrams) problems.push('enter the packet weight');
   if (batches === 0) problems.push('add a harvest batch');
+  if (!listing.images?.length) problems.push('add a photo of your produce');
   if (problems.length) {
     await listingTransition(listing._id, 'validation_failed', SYSTEM, { reason: `Please fix: ${problems.join('; ')}`, session });
     return;

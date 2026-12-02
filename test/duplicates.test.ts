@@ -5,7 +5,7 @@
  */
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { app, auth, createAdmin, createCustomer, createFarm, http, placeOrder, productId, addListing, RAIPUR, registerUser, submitApplication, uniquePhone, useDatabase } from './helpers';
+import { app, auth, createAdmin, createCustomer, createFarm, http, placeOrder, productId, addListing, RAIPUR, registerUser, submitApplication, uniquePhone, useDatabase, PRODUCE_PHOTO } from './helpers';
 import { User } from '../src/models/User';
 import { Farmer } from '../src/models/Farmer';
 import { Order } from '../src/models/Order';
@@ -77,7 +77,7 @@ describe('farms and listings', () => {
   it('refuses listing the same product twice from one farm', async () => {
     const f = await createFarm();
     await addListing(f.token, 'onion');
-    const again = await http().post('/api/inventory').set(auth(f.token)).send({ product: await productId('onion'), price: 40, unit: 'kg', quantityAvailable: 5, harvestDate: new Date().toISOString().slice(0, 10) });
+    const again = await http().post('/api/inventory').set(auth(f.token)).send({ images: [PRODUCE_PHOTO], product: await productId('onion'), price: 40, unit: 'kg', quantityAvailable: 5, harvestDate: new Date().toISOString().slice(0, 10) });
     expect(again.status).toBe(409);
     expect(again.body.error.message).toContain('already list');
   });
