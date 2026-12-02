@@ -38,11 +38,21 @@ const envSchema = z.object({
   WEB_URL: z.string().url().optional(),
   API_PUBLIC_URL: z.string().url().optional(),
 
-  // Transactional email (password reset). "log" prints emails to the server log in
-  // development and drops them in production; "resend" / "brevo" send through their HTTP APIs.
-  EMAIL_PROVIDER: z.enum(['log', 'resend', 'brevo']).default('log'),
+  // Transactional email (login and reset codes, welcome mails). "log" prints emails to the server
+  // log in development and drops them in production; "smtp" sends through any SMTP server with
+  // Nodemailer (e.g. Gmail with an app password); "resend" / "brevo" use their HTTP APIs.
+  EMAIL_PROVIDER: z.enum(['log', 'smtp', 'resend', 'brevo']).default('log'),
   EMAIL_API_KEY: z.string().optional().default(''),
   EMAIL_FROM: z.string().default('Khet Se <no-reply@khetse.in>'),
+  SMTP_HOST: z.string().optional().default(''),
+  SMTP_PORT: z.coerce.number().int().positive().default(465),
+  // true for port 465 (TLS from the start); false for 587 (STARTTLS).
+  SMTP_SECURE: z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v === '' ? undefined : v === 'true')),
+  SMTP_USER: z.string().optional().default(''),
+  SMTP_PASS: z.string().optional().default(''),
   // Text messages (login OTP and order updates). "log" prints them to the server log in
   // development; in production OTP login is switched off until a real provider is set.
   SMS_PROVIDER: z.enum(['log', 'msg91']).default('log'),
@@ -125,14 +135,19 @@ export const env = {
 };
 export const googleEnabled = () => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 
-if (env.EMAIL_PROVIDER !== 'log' && !env.EMAIL_API_KEY) {
+if ((env.EMAIL_PROVIDER === 'resend' || env.EMAIL_PROVIDER === 'brevo') && !env.EMAIL_API_KEY) {
   // eslint-disable-next-line no-console
   console.error('❌ EMAIL_API_KEY is required when EMAIL_PROVIDER is resend or brevo');
   process.exit(1);
 }
+if (env.EMAIL_PROVIDER === 'smtp' && (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS)) {
+  // eslint-disable-next-line no-console
+  console.error('❌ SMTP_HOST, SMTP_USER and SMTP_PASS are required when EMAIL_PROVIDER is smtp');
+  process.exit(1);
+}
 if (env.NODE_ENV === 'production' && env.EMAIL_PROVIDER === 'log') {
   // eslint-disable-next-line no-console
-  console.warn('⚠️  EMAIL_PROVIDER is "log": password-reset emails will not be sent. Set EMAIL_PROVIDER and EMAIL_API_KEY.');
+  console.warn('⚠️  EMAIL_PROVIDER is "log": password-reset emails will not be sent. Set EMAIL_PROVIDER (smtp, resend or brevo).');
 }
 
 if (env.SMS_PROVIDER === 'msg91' && !env.MSG91_AUTH_KEY) {

@@ -266,3 +266,35 @@ describe('continue with Google', () => {
     expect((await googleSignIn()).location).toBe(`${env.WEB_URL}/login?error=account_suspended`);
   });
 });
+
+// ─── SMTP (Nodemailer) ───────────────────────────────────────────────────────
+
+describe('email through SMTP (Nodemailer)', () => {
+  it('sends codes through the SMTP server, and a refused send creates no code', async () => {
+    const { vi } = await import('vitest');
+    const { env } = await import('../src/config/env');
+    const email = await import('../src/services/email.service');
+    const was = { provider: env.EMAIL_PROVIDER, from: env.EMAIL_FROM };
+    Object.assign(env, { EMAIL_PROVIDER: 'smtp', EMAIL_FROM: 'Khet Se <khetse.test@gmail.com>' });
+    const sent: { from: string; to: string; subject: string }[] = [];
+    const spy = vi.spyOn(email.smtpTransport, 'send').mockImplementation(async (m) => {
+      sent.push(m);
+      return { accepted: [m.to], rejected: [] } as never;
+    });
+    try {
+      await http().post('/api/auth/otp/request').send({ email: 'smtp-user@test.khetse' }).expect(200);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ from: 'Khet Se <khetse.test@gmail.com>', to: 'smtp-user@test.khetse' });
+      expect(sent[0]!.subject).toMatch(/^\d{6} is your Khet Se login code$/);
+
+      spy.mockRejectedValueOnce(new Error('535 Username and Password not accepted'));
+      const failed = await http().post('/api/auth/otp/request').send({ email: 'smtp-fail@test.khetse' });
+      expect(failed.status).toBe(502);
+      const { OtpChallenge } = await import('../src/modules/otp-auth');
+      expect(await OtpChallenge.countDocuments({ email: 'smtp-fail@test.khetse' })).toBe(0);
+    } finally {
+      spy.mockRestore();
+      Object.assign(env, { EMAIL_PROVIDER: was.provider, EMAIL_FROM: was.from });
+    }
+  });
+});

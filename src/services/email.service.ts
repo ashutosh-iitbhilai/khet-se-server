@@ -1,3 +1,4 @@
+import nodemailer, { type Transporter } from 'nodemailer';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
 
@@ -29,12 +30,44 @@ async function post(url: string, headers: Record<string, string>, body: unknown)
   if (!res.ok) throw new Error(`Email provider responded ${res.status}: ${(await res.text()).slice(0, 200)}`);
 }
 
+// ─── SMTP (Nodemailer) ──────────────────────────────────────────────────────
+
+let transporter: Transporter | null = null;
+function smtp(): Transporter {
+  transporter ??= nodemailer.createTransport({
+    host: env.SMTP_HOST,
+    port: env.SMTP_PORT,
+    secure: env.SMTP_SECURE ?? env.SMTP_PORT === 465,
+    auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
+    connectionTimeout: TIMEOUT_MS,
+    greetingTimeout: TIMEOUT_MS,
+    socketTimeout: TIMEOUT_MS * 2,
+  });
+  return transporter;
+}
+
+/** Replaceable in tests. */
+export const smtpTransport = {
+  send: (message: { from: string; to: string; subject: string; text: string; html: string }) => smtp().sendMail(message),
+};
+
+/** Logs in to the SMTP server without sending anything; used by `npm run email:check`. */
+export async function verifySmtp() {
+  await smtp().verify();
+}
+
 /**
- * Sends one transactional email through the configured provider (plain HTTPS, no SMTP).
+ * Sends one transactional email through the configured provider.
  * Throws on failure; callers decide whether that should reach the user.
  */
 export async function sendEmail(mail: Email): Promise<void> {
   switch (env.EMAIL_PROVIDER) {
+    case 'smtp': {
+      // The server accepts the message here, so a bad login or a refused sender fails right away.
+      const info = await smtpTransport.send({ from: env.EMAIL_FROM, to: mail.to, subject: mail.subject, text: mail.text, html: mail.html });
+      if (info.rejected?.length) throw new Error(`SMTP server refused ${info.rejected.join(', ')}`);
+      return;
+    }
     case 'resend':
       return post('https://api.resend.com/emails', { Authorization: `Bearer ${env.EMAIL_API_KEY}` }, {
         from: env.EMAIL_FROM,
