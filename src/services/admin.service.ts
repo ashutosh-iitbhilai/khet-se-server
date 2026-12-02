@@ -281,7 +281,7 @@ export async function verificationQueue(kind: QueueKind, page: number, limit: nu
         onboardingState: f.onboardingState,
         profileStatus: f.profileStatus, profileReviewNote: f.profileReviewNote,
         organicCertification: f.organicCertification,
-        application: d ? { reference: d.reference, submittedAt: d.submittedAt, address: p.address, district: p.district, pincode: p.pincode, idType: p.idType, idLast4: p.idLast4, identityDocument: d.identityDocument[0] } : undefined,
+        application: d ? { reference: d.reference, submittedAt: d.submittedAt, address: p.addressLine, district: p.district, pincode: p.pincode, idType: p.idType, idLast4: p.idLast4, identityDocument: d.identityDocument[0] } : undefined,
         farms: farms
           .filter((x) => String(x.farmer) === String(f._id))
           .map((x) => ({
