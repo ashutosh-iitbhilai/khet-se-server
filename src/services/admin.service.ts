@@ -272,7 +272,7 @@ export async function verificationQueue(kind: QueueKind, page: number, limit: nu
   ]);
   const ids = rows.map((r) => r._id);
   const [farms, listings, details] = await Promise.all([
-    Farm.find({ farmer: { $in: ids } }, 'farmer name address deliveryRadiusKm images location workflow.state workflow.reason').lean(),
+    Farm.find({ farmer: { $in: ids } }, 'farmer name address deliveryRadiusKm images photoChecks location workflow.state workflow.reason').lean(),
     Inventory.aggregate<{ _id: Types.ObjectId; n: number }>([{ $match: { farmer: { $in: ids }, isActive: true } }, { $group: { _id: '$farmer', n: { $sum: 1 } } }]),
     reviewDetails(ids),
   ]);
@@ -294,6 +294,8 @@ export async function verificationQueue(kind: QueueKind, page: number, limit: nu
           .map((x) => ({
             id: String(x._id), name: x.name, village: x.address?.village, district: x.address?.district, deliveryRadiusKm: x.deliveryRadiusKm,
             images: x.images ?? [], location: x.location ? { lng: x.location.coordinates[0], lat: x.location.coordinates[1] } : undefined,
+            // Where each photo was taken, for comparing with the pin.
+            photoChecks: (x.photoChecks ?? []).map((c) => ({ url: c.url, status: c.status, source: c.source, lat: c.lat, lng: c.lng, distanceM: c.distanceM, takenAt: c.takenAt })),
             state: x.workflow?.state, reason: x.workflow?.reason,
           })),
         activeListings: listings.find((l) => String(l._id) === String(f._id))?.n ?? 0,

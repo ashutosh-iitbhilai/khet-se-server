@@ -44,8 +44,8 @@ export async function create(userId: string, input: FarmInput) {
   }
 
   await assertNameFree(farmer._id, input.name);
-  const { location, ...rest } = input;
-  const photoChecks = rest.images?.length ? await checkPhotos(rest.images, location) : undefined;
+  const { location, photoDevice, ...rest } = input;
+  const photoChecks = rest.images?.length ? await checkPhotos(rest.images, location, photoDevice) : undefined;
   const farm = await Farm.create({ ...rest, photoChecks, farmer: farmer._id, location: toPoint(location.lng, location.lat) });
   // New farms start PENDING verification; they open a review case if the farmer has applied.
   await onFarmCreated(farm._id);
@@ -56,14 +56,19 @@ export async function create(userId: string, input: FarmInput) {
 export async function update(userId: string, farmId: string, input: Partial<FarmInput>) {
   const farm = await getOwned(userId, farmId);
   if (input.name && input.name.trim().toLowerCase() !== farm.name.toLowerCase()) await assertNameFree(farm.farmer, input.name, farm._id);
-  const { location, address, ...rest } = input;
+  const { location, address, photoDevice, ...rest } = input;
   const before = farm.location ? { coordinates: [...farm.location.coordinates] as [number, number] } : undefined;
   farm.set(rest);
   if (address) farm.set('address', { ...farm.toObject().address, ...address });
   if (location) farm.location = toPoint(location.lng, location.lat);
   // Farm photos are compared with the pinned location; the reviewer sees the result.
-  if (rest.images || location) {
-    farm.set('photoChecks', farm.images.length ? await checkPhotos(farm.images, { lng: farm.location.coordinates[0], lat: farm.location.coordinates[1] }) : undefined);
+  // A photo's phone location is sent only when it is taken, so it is kept from the earlier check.
+  if (rest.images || location || photoDevice?.length) {
+    const earlier = (farm.photoChecks ?? [])
+      .filter((c) => c.source === 'device' && c.lat !== undefined && c.lng !== undefined)
+      .map((c) => ({ url: c.url, lat: c.lat!, lng: c.lng! }));
+    const devices = [...(photoDevice ?? []), ...earlier.filter((e) => !photoDevice?.some((d) => d.url === e.url))];
+    farm.set('photoChecks', farm.images.length ? await checkPhotos(farm.images, { lng: farm.location.coordinates[0], lat: farm.location.coordinates[1] }, devices) : undefined);
   }
   await farm.save();
 

@@ -121,4 +121,30 @@ describe('the upload form check and farm photos', () => {
     const queue = (await http().get('/api/admin/verification?kind=profile&limit=50').set(auth(admin.token))).body.data as { id: string; warnings: string[] }[];
     expect(queue.find((x) => x.id === f.farmerId)!.warnings.some((w) => /was taken 5\.\d km from the pinned farm location/.test(w))).toBe(true);
   });
+
+  it('uses the phone location of a farm photo taken in the app, keeps it on later edits, and shows the admin where it was taken', async () => {
+    const admin = await createAdmin('Photo Map Admin');
+    const f = await createFarm({ approved: false });
+    const shot = { url: photo('farm-camera-1'), lat: RAIPUR.lat + 0.003, lng: RAIPUR.lng, accuracyM: 15 }; // ~330 m, no GPS tag
+    const far = { url: photo('farm-camera-2'), lat: RAIPUR.lat, lng: eastKm(3), accuracyM: 20 };
+    await http().put(`/api/farms/${f.farmId}`).set(auth(f.token)).send({ images: [shot.url, far.url], photoDevice: [shot, far] }).expect(200);
+    const { Farm } = await import('../src/models/Farm');
+    const checks = (await Farm.findById(f.farmId).lean())!.photoChecks!;
+    expect(checks[0]).toMatchObject({ status: 'at_farm', source: 'device' });
+    expect(checks[1]).toMatchObject({ status: 'away', source: 'device' });
+
+    // Editing something else (or moving the pin) doesn't lose where the photos were taken.
+    await http().put(`/api/farms/${f.farmId}`).set(auth(f.token)).send({ location: { lng: eastKm(3), lat: RAIPUR.lat } }).expect(200);
+    const moved = (await Farm.findById(f.farmId).lean())!.photoChecks!;
+    expect(moved.map((c) => [c.source, c.status])).toEqual([['device', 'away'], ['device', 'at_farm']]);
+
+    await submitApplication(f.token);
+    const queue = (await http().get('/api/admin/verification?kind=profile&limit=50').set(auth(admin.token))).body.data as { id: string; farms: { location: { lat: number }; photoChecks: { url: string; lat: number; lng: number; source: string; distanceM: number }[] }[]; warnings: string[] }[];
+    const item = queue.find((x) => x.id === f.farmerId)!;
+    expect(item.farms[0]!.photoChecks).toHaveLength(2);
+    expect(item.farms[0]!.photoChecks[0]).toMatchObject({ url: shot.url, source: 'device', lat: shot.lat, lng: shot.lng });
+    expect(item.farms[0]!.photoChecks[0]!.distanceM).toBeGreaterThan(2500);
+    expect(item.warnings.some((w) => /was taken 3\.\d km from the pinned farm location/.test(w))).toBe(true);
+  });
 });
+
