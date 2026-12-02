@@ -182,7 +182,7 @@ describe('admin creates accounts', () => {
     // No password yet: the person logs in with a code.
     expect((await http().post('/api/auth/login').send({ identifier: phone, password: 'anything1' })).status).toBe(401);
     await http().post('/api/auth/otp/request').send({ email: 'sukhram@test.khetse' }).expect(200);
-    const code = [...testOutbox].reverse().find((e) => e.to === 'sukhram@test.khetse' && /^\d{6} is your/.test(e.subject))!.subject.slice(0, 6);
+    const code = [...testOutbox].reverse().find((e) => e.to === 'sukhram@test.khetse' && e.subject === 'Your Khet Se login code')!.text.slice(0, 6);
     const login = await http().post('/api/auth/otp/verify').send({ email: 'sukhram@test.khetse', code }).expect(200);
     expect(login.body.data.user.role).toBe('farmer');
 
@@ -204,5 +204,25 @@ describe('admin creates accounts', () => {
     expect((await http().post('/api/admin/users').set(A).send({ name: 'Boss', email: 'boss2@test.khetse', phone: uniquePhone(), role: 'admin' })).status).toBe(400);
     expect((await http().post('/api/admin/users').set(auth(existing.token)).send({ name: 'X', email: 'x@test.khetse', phone: uniquePhone(), role: 'customer' })).status).toBe(403);
     expect(await User.exists({ email: 'nophone@test.khetse' })).toBeNull();
+  });
+});
+
+describe('welcome email retries', () => {
+  it('queues the welcome email for retry when sending fails', async () => {
+    const { vi } = await import('vitest');
+    const { env } = await import('../src/config/env');
+    const { OutboxMessage } = await import('../src/modules/notifications');
+    const admin = await createAdmin('Retry Admin');
+    const was = { provider: env.EMAIL_PROVIDER, key: env.EMAIL_API_KEY };
+    Object.assign(env, { EMAIL_PROVIDER: 'resend', EMAIL_API_KEY: 're_test' });
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"message":"down"}', { status: 500 }));
+    try {
+      const res = await http().post('/api/admin/users').set(auth(admin.token)).send({ name: 'Retry Farmer', email: 'retry@test.khetse', phone: uniquePhone(), role: 'farmer' }).expect(201);
+      expect(res.body.data.welcomeEmailSent).toBe(false);
+      expect(await OutboxMessage.findOne({ to: 'retry@test.khetse' }).lean()).toMatchObject({ channel: 'email', template: 'welcome', status: 'pending', subject: 'Your Khet Se account is ready' });
+    } finally {
+      spy.mockRestore();
+      Object.assign(env, { EMAIL_PROVIDER: was.provider, EMAIL_API_KEY: was.key });
+    }
   });
 });

@@ -8,6 +8,7 @@ import {
   cancelGroupSchema,
   createUserSchema,
   decideVerificationSchema,
+  emailLogSchema,
   listOrdersSchema,
   listPaymentsSchema,
   listUsersSchema,
@@ -35,5 +36,6 @@ router.post('/orders/:id/groups/:groupId/cancel', validate(cancelGroupSchema), a
 router.post('/orders/:id/refunds', validate(recordRefundSchema), asyncHandler(ctrl.recordRefund));
 router.get('/payments', validate(listPaymentsSchema), asyncHandler(ctrl.payments));
 router.get('/audit', validate(auditSchema), asyncHandler(ctrl.audit));
+router.get('/emails', validate(emailLogSchema), asyncHandler(ctrl.emails));
 
 export default router;

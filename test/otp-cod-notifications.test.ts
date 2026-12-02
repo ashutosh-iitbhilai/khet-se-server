@@ -15,8 +15,8 @@ useDatabase();
 
 /** The latest code emailed to an address. */
 const codeFor = (email: string) => {
-  const m = [...testOutbox].reverse().find((e) => e.to === email && /^\d{6} is your Khet Se/.test(e.subject));
-  return m?.subject.slice(0, 6);
+  const m = [...testOutbox].reverse().find((e) => e.to === email && /code$/.test(e.subject));
+  return m?.text.match(/^(\d{6}) is your/)?.[1];
 };
 const uniqueEmail = () => `otp-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}@test.khetse`;
 const masked = (email: string) => `${email.slice(0, 2)}•••@${email.split('@')[1]}`;

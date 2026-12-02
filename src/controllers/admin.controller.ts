@@ -50,3 +50,7 @@ export async function audit(req: Request, res: Response) {
   const r = await admin.auditTrail(page, limit);
   res.json({ success: true, data: r.items, meta: r.meta });
 }
+export async function emails(req: Request, res: Response) {
+  const r = await admin.emailLog(req.query as unknown as { status?: 'sent' | 'failed' | 'logged'; q?: string; page: number; limit: number });
+  res.json({ success: true, data: r.items, meta: r.meta, summary: r.summary });
+}

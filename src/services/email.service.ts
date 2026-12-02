@@ -1,11 +1,14 @@
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
+import { EmailLog } from '../models/EmailLog';
 
 export interface Email {
   to: string;
   subject: string;
   text: string;
   html: string;
+  /** What this email is (login-code, reset-link, welcome, notification:<template>, test), for the email log. */
+  kind?: string;
 }
 
 /** Emails "sent" with the log provider under NODE_ENV=test, for assertions. */
@@ -13,14 +16,26 @@ export const testOutbox: Email[] = [];
 
 const TIMEOUT_MS = 10_000;
 
-async function post(url: string, headers: Record<string, string>, body: unknown) {
+async function post(url: string, headers: Record<string, string>, body: unknown): Promise<{ id?: string }> {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (!res.ok) throw new Error(`Email provider responded ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw new Error(`Email provider responded ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  return (await res.json().catch(() => ({}))) as { id?: string };
+}
+
+/** Codes never reach the log. */
+const maskCodes = (s: string) => s.replace(/\b\d{4,8}\b/g, '••••••');
+
+/** Records the attempt; logging must never break sending. */
+async function record(mail: Email, status: 'sent' | 'failed' | 'logged', extra: { providerId?: string; error?: string } = {}) {
+  if (env.NODE_ENV === 'test' && status === 'logged') return;
+  await EmailLog.create({ kind: mail.kind ?? 'other', to: mail.to, subject: maskCodes(mail.subject), provider: env.EMAIL_PROVIDER, status, ...extra }).catch((err) =>
+    logger.warn(`Email log not written: ${(err as Error).message}`),
+  );
 }
 
 /**
@@ -29,15 +44,26 @@ async function post(url: string, headers: Record<string, string>, body: unknown)
  */
 export async function sendEmail(mail: Email): Promise<void> {
   switch (env.EMAIL_PROVIDER) {
-    case 'resend':
-      return post('https://api.resend.com/emails', { Authorization: `Bearer ${env.EMAIL_API_KEY}` }, {
-        from: env.EMAIL_FROM,
-        to: [mail.to],
-        subject: mail.subject,
-        text: mail.text,
-        html: mail.html,
-      });
+    case 'resend': {
+      try {
+        const r = await post('https://api.resend.com/emails', { Authorization: `Bearer ${env.EMAIL_API_KEY}` }, {
+          from: env.EMAIL_FROM,
+          to: [mail.to],
+          subject: mail.subject,
+          text: mail.text,
+          html: mail.html,
+          tags: mail.kind ? [{ name: 'kind', value: mail.kind.replace(/[^A-Za-z0-9_-]/g, '_') }] : undefined,
+        });
+        logger.info(`📧 Email "${mail.kind ?? 'other'}" to ${mail.to} accepted by Resend (id ${r.id ?? '?'})`);
+        await record(mail, 'sent', { providerId: r.id });
+      } catch (err) {
+        await record(mail, 'failed', { error: (err as Error).message.slice(0, 500) });
+        throw err;
+      }
+      return;
+    }
     default:
+      await record(mail, 'logged');
       if (env.NODE_ENV === 'test') {
         testOutbox.push(mail);
       } else if (env.NODE_ENV === 'production') {

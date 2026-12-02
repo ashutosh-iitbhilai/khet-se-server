@@ -73,3 +73,7 @@ export const listPaymentsSchema = z.object({
 export const auditSchema = z.object({ query: z.object({ ...pagination }) });
 
 export const GROUP_STATUS_VALUES = GROUP_STATUSES;
+
+export const emailLogSchema = z.object({
+  query: z.object({ status: z.enum(['sent', 'failed', 'logged']).optional(), q: z.string().trim().max(120).optional(), ...pagination }),
+});

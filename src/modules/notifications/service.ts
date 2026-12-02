@@ -102,7 +102,7 @@ const LEASE_MS = 2 * 60_000;
 
 async function deliver(m: IOutboxMessage) {
   if (m.channel === 'sms') return sendSms({ to: m.to, template: m.template, vars: m.vars, text: m.text });
-  return sendEmail({ to: m.to, subject: m.subject ?? 'Khet Se', text: m.text, html: m.html ?? m.text });
+  return sendEmail({ to: m.to, subject: m.subject ?? 'Khet Se', text: m.text, html: m.html ?? m.text, kind: `notification:${m.template}` });
 }
 
 /**
@@ -165,7 +165,9 @@ export async function sendOtp(to: string, code: string, minutes: number, purpose
   const line = `${code} is your ${what}. It expires in ${minutes} minutes. Do not share it with anyone.`;
   await sendEmail({
     to,
-    subject: purpose === 'reset' ? `${code} is your Khet Se password reset code` : `${code} is your Khet Se login code`,
+    kind: purpose === 'reset' ? 'reset-code' : 'login-code',
+    // No digits in the subject: Gmail often filters code-like subjects from shared senders.
+    subject: purpose === 'reset' ? 'Your Khet Se password reset code' : 'Your Khet Se login code',
     text: `${line}\n\nIf you didn't ask for this code, ignore this email.`,
     html: layout({
       heading: purpose === 'reset' ? 'Reset your password' : 'Your login code',

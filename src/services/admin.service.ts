@@ -22,6 +22,8 @@ import { setUserStatus } from './user.service';
 import { ensureFarmerForUser } from './farmer.service';
 import { layout, sendEmail } from './email.service';
 import { env } from '../config/env';
+import { OutboxMessage, outboxHealth } from '../modules/notifications';
+import { EmailLog } from '../models/EmailLog';
 
 const DAY = 86_400_000;
 const oid = (id: string) => new Types.ObjectId(id);
@@ -207,22 +209,26 @@ export async function createUser(adminId: string, input: { name: string; email: 
 
   const login = `${env.WEB_URL}/login`;
   const what = user.role === 'farmer' ? 'a farmer account, so you can sell your produce' : 'an account, so you can order fresh produce';
+  const mail = {
+    to: user.email!,
+    kind: 'welcome',
+    subject: 'Your Khet Se account is ready',
+    text: `Namaste ${user.name},\n\nThe Khet Se team has made ${what}.\nLog in at ${login}: choose "Code by email", enter ${user.email} and type the code we send you.\nTo use a password instead, choose "Forgot password" on the login page.`,
+    html: layout({
+      heading: 'Your Khet Se account is ready',
+      paragraphs: [`Namaste ${user.name},`, `The Khet Se team has made ${what}.`, `To log in, choose "Code by email", enter ${user.email} and type the code we send you. To use a password instead, choose "Forgot password" on the login page.`],
+      button: { label: 'Log in to Khet Se', url: login },
+      footer: "If you didn't expect this, reply to this email or ignore it.",
+    }),
+  };
   let welcomeEmailSent = true;
   try {
-    await sendEmail({
-      to: user.email!,
-      subject: 'Your Khet Se account is ready',
-      text: `Namaste ${user.name},\n\nThe Khet Se team has made ${what}.\nLog in at ${login}: choose "Code by email", enter ${user.email} and type the code we send you.\nTo use a password instead, choose "Forgot password" on the login page.`,
-      html: layout({
-        heading: 'Your Khet Se account is ready',
-        paragraphs: [`Namaste ${user.name},`, `The Khet Se team has made ${what}.`, `To log in, choose "Code by email", enter ${user.email} and type the code we send you. To use a password instead, choose "Forgot password" on the login page.`],
-        button: { label: 'Log in to Khet Se', url: login },
-        footer: "If you didn't expect this, reply to this email or ignore it.",
-      }),
-    });
+    await sendEmail(mail);
   } catch (err) {
+    // Not lost: the notification queue retries it (1, 5, 15, 60 min).
     welcomeEmailSent = false;
-    logger.error(`Welcome email to user ${user._id} failed`, err);
+    logger.error(`Welcome email to user ${user._id} failed, queued for retry`, err);
+    await OutboxMessage.create({ channel: 'email', user: user._id, to: mail.to, template: 'welcome', vars: {}, subject: mail.subject, text: mail.text, html: mail.html, nextAttemptAt: new Date(Date.now() + 60_000) });
   }
   return { user, welcomeEmailSent };
 }
@@ -325,6 +331,32 @@ export async function decideVerification(
     await audit(adminId, action, { type: 'farmer', id: farmer._id, label }, input.note, details);
   }
   return result;
+}
+
+// ─── Email log ──────────────────────────────────────────────────────────────
+
+/** Every email the app tried to send (last 30 days), plus the retry queue's state. */
+export async function emailLog(q: { status?: 'sent' | 'failed' | 'logged'; q?: string; page: number; limit: number }) {
+  const filter: FilterQuery<unknown> = {
+    ...(q.status ? { status: q.status } : {}),
+    ...(q.q ? { $or: [{ to: new RegExp(escapeRegex(q.q), 'i') }, { kind: new RegExp(escapeRegex(q.q), 'i') }] } : {}),
+  };
+  const since = new Date(Date.now() - DAY);
+  const [rows, total, last24h, queue] = await Promise.all([
+    EmailLog.find(filter).sort({ createdAt: -1 }).skip(skipFor(q.page, q.limit)).limit(q.limit).lean(),
+    EmailLog.countDocuments(filter),
+    EmailLog.aggregate<{ _id: string; n: number }>([{ $match: { createdAt: { $gte: since } } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
+    outboxHealth(),
+  ]);
+  return {
+    items: rows.map((r) => ({ id: String(r._id), kind: r.kind, to: r.to, subject: r.subject, provider: r.provider, providerId: r.providerId, status: r.status, error: r.error, at: r.createdAt })),
+    meta: pageMeta(q.page, q.limit, total),
+    summary: {
+      last24h: Object.fromEntries(last24h.map((x) => [x._id, x.n])) as Partial<Record<'sent' | 'failed' | 'logged', number>>,
+      queue: queue.counts.filter((c) => c.channel === 'email'),
+      queueFailures: queue.failures.filter((f) => f.channel === 'email'),
+    },
+  };
 }
 
 // ─── Orders & transactions ──────────────────────────────────────────────────

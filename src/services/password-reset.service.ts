@@ -42,6 +42,7 @@ export async function requestReset(who: { email: string } | { phone: string }, m
   const minutes = env.PASSWORD_RESET_TTL_MINUTES;
   const mail = {
     to: user.email,
+    kind: 'reset-link',
     subject: 'Reset your Khet Se password',
     text: `Namaste ${user.name},\n\nSomeone (hopefully you) asked to reset the password for your Khet Se account.\nOpen this link within ${minutes} minutes to choose a new password:\n\n${url}\n\nIf you didn't ask for this, ignore this email. Your password won't change.`,
     html: layout({

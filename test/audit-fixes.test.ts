@@ -193,7 +193,7 @@ describe('login and reset codes', () => {
   it('a login code does not cancel a pending reset code', async () => {
     const u = await registerUser('customer');
     await http().post('/api/auth/otp/reset/request').send({ email: u.email }).expect(200);
-    const resetCode = [...testOutbox].reverse().find((e) => e.to === u.email && e.subject.includes('password reset code'))!.subject.slice(0, 6);
+    const resetCode = [...testOutbox].reverse().find((e) => e.to === u.email && e.subject.includes('password reset code'))!.text.slice(0, 6);
     const { OtpChallenge } = await import('../src/modules/otp-auth');
     await OtpChallenge.collection.updateMany({ email: u.email }, { $set: { createdAt: new Date(Date.now() - 60_000) } });
     await http().post('/api/auth/otp/request').send({ email: u.email }).expect(200);

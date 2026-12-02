@@ -284,7 +284,10 @@ describe('email through Resend', () => {
       await http().post('/api/auth/otp/request').send({ email: 'resend-user@test.khetse' }).expect(200);
       expect(calls).toHaveLength(1);
       expect(calls[0]).toMatchObject({ url: 'https://api.resend.com/emails', auth: 'Bearer re_test', body: { from: 'Khet Se <onboarding@resend.dev>', to: ['resend-user@test.khetse'] } });
-      expect(calls[0]!.body.subject).toMatch(/^\d{6} is your Khet Se login code$/);
+      // No digits in the subject (spam filters); every attempt is in the email log with Resend's id.
+      expect(calls[0]!.body.subject).toBe('Your Khet Se login code');
+      const { EmailLog } = await import('../src/models/EmailLog');
+      expect(await EmailLog.findOne({ to: 'resend-user@test.khetse' }).lean()).toMatchObject({ kind: 'login-code', status: 'sent', providerId: 'email_1', subject: 'Your Khet Se login code' });
 
       // Resend refuses (e.g. a recipient outside the test mode): the user sees "try again", no code exists.
       spy.mockResolvedValueOnce(new Response(JSON.stringify({ message: 'You can only send testing emails to your own email address' }), { status: 403 }));
@@ -292,6 +295,14 @@ describe('email through Resend', () => {
       expect(failed.status).toBe(502);
       const { OtpChallenge } = await import('../src/modules/otp-auth');
       expect(await OtpChallenge.countDocuments({ email: 'resend-fail@test.khetse' })).toBe(0);
+      expect(await EmailLog.findOne({ to: 'resend-fail@test.khetse' }).lean()).toMatchObject({ status: 'failed', error: expect.stringContaining('403') });
+
+      // The admin email log shows both.
+      const { createAdmin, auth } = await import('./helpers');
+      const a = await createAdmin('Email Log Admin');
+      const log = await http().get('/api/admin/emails?q=resend-').set(auth(a.token)).expect(200);
+      expect(log.body.data.map((r: { to: string; status: string }) => [r.to, r.status])).toEqual(expect.arrayContaining([['resend-user@test.khetse', 'sent'], ['resend-fail@test.khetse', 'failed']]));
+      expect(log.body.summary.last24h).toMatchObject({ sent: expect.any(Number), failed: expect.any(Number) });
     } finally {
       spy.mockRestore();
       Object.assign(env, { EMAIL_PROVIDER: was.provider, EMAIL_API_KEY: was.key, EMAIL_FROM: was.from });
