@@ -18,13 +18,19 @@ export const createUserSchema = z.object({
     email: z.string().trim().toLowerCase().email('Enter a valid email').max(200),
     phone: mobile,
     // Admins are made only with `npm run admin:create`.
-    role: z.enum(['customer', 'farmer']),
+    role: z.enum(['customer', 'farmer', 'delivery']),
   }),
 });
 
 export const setStatusSchema = z.object({
   params: idParams,
   body: z.object({ status: z.enum(['active', 'suspended']), reason: note.min(3, 'Give a reason (it is kept in the audit trail)') }),
+});
+
+/** Approve a delivery partner (they then get delivery offers), or take the approval away. */
+export const partnerApprovalSchema = z.object({
+  params: idParams,
+  body: z.object({ approved: z.boolean(), note: note.optional() }),
 });
 
 export const verificationQueueSchema = z.object({ query: z.object({ kind: z.enum(['profile', 'organic', 'closed', 'all']).default('all'), ...pagination }) });

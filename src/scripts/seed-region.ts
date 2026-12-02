@@ -107,6 +107,16 @@ const FARMS: DemoFarm[] = [
 ];
 
 // Demo shoppers at real localities, to try ordering.
+/** Demo delivery partners, approved, with a starting point (they go online from the app with their real location). */
+const PARTNERS = [
+  { key: 'dp-supela', name: 'Ravi Kumar', phone: '9300000101', vehicle: 'bike', lat: 21.205, lng: 81.352 },
+  { key: 'dp-sector6', name: 'Imran Khan', phone: '9300000102', vehicle: 'scooter', lat: 21.209, lng: 81.381 },
+  { key: 'dp-durg', name: 'Manoj Sahu', phone: '9300000103', vehicle: 'bike', lat: 21.19, lng: 81.284 },
+  { key: 'dp-risali', name: 'Pinky Verma', phone: '9300000104', vehicle: 'scooter', lat: 21.177, lng: 81.36 },
+  { key: 'dp-kumhari', name: 'Suresh Yadav', phone: '9300000105', vehicle: 'bike', lat: 21.266, lng: 81.508 },
+  { key: 'dp-nehru', name: 'Akash Tiwari', phone: '9300000106', vehicle: 'bicycle', lat: 21.215, lng: 81.345 },
+];
+
 const CUSTOMERS = [
   { key: 'c-bhilai-sec6', name: 'Neha Agrawal', phone: '9200000101', line1: 'Street 12, Sector 6', city: 'Bhilai', pincode: '490006', lat: 21.2085, lng: 81.3790 },
   { key: 'c-bhilai-nehru', name: 'Arjun Mishra', phone: '9200000102', line1: 'Nehru Nagar East', city: 'Bhilai', pincode: '490020', lat: 21.2150, lng: 81.3450 },
@@ -211,7 +221,20 @@ async function seed(demoPassword?: string) {
     madeCustomers++;
   }
 
-  console.log(`Demo region ready: ${madeFarms} new farms with ${madeListings} products, ${madeCustomers} new customers (Durg–Bhilai and around)`);
+  const { DeliveryPartner } = await import('../models/DeliveryPartner');
+  let madePartners = 0;
+  for (const d of PARTNERS) {
+    if (await User.exists({ email: emailOf(d.key) })) continue;
+    await auth.register({ name: d.name, email: emailOf(d.key), phone: d.phone, password, role: 'delivery' } as never, {}, { skipEmailCode: true });
+    const user = (await User.findOne({ email: emailOf(d.key) }, '_id'))!;
+    await DeliveryPartner.updateOne(
+      { user: user._id },
+      { $set: { vehicle: d.vehicle, approvedAt: new Date(), lastLocation: toPoint(d.lng, d.lat), baseLocation: toPoint(d.lng, d.lat), baseLabel: 'Demo start', isOnline: false } },
+    );
+    madePartners++;
+  }
+
+  console.log(`Demo region ready: ${madeFarms} new farms with ${madeListings} products, ${madeCustomers} new customers, ${madePartners} new delivery partners (Durg–Bhilai and around)`);
   if (!demoPassword && (madeFarms || madeCustomers)) console.log(`Password for the new demo accounts: ${password}`);
   console.log('Logins: npm run seed:logins (writes .demo-logins.md). Remove everything: npm run seed:region -- --remove');
 }
@@ -428,6 +451,7 @@ async function remove() {
     addresses: (await Address.deleteMany({ user: { $in: users } })).deletedCount,
     notifications: (await Notification.deleteMany({ user: { $in: users } })).deletedCount + (await OutboxMessage.deleteMany({ user: { $in: users } })).deletedCount,
     sessions: (await Session.deleteMany({ user: { $in: users } })).deletedCount,
+    partners: (await (await import('../models/DeliveryPartner')).DeliveryPartner.deleteMany({ user: { $in: users } })).deletedCount,
     users: (await User.deleteMany({ _id: { $in: users } })).deletedCount,
   };
   const { invalidateRecommendations } = await import('../config/cache');

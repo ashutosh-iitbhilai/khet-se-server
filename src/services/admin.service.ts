@@ -7,6 +7,7 @@ import { Types, type FilterQuery } from 'mongoose';
 import { AdminAction, type AdminActionType } from '../models/AdminAction';
 import { Address } from '../models/Address';
 import { Delivery } from '../models/Delivery';
+import { DeliveryPartner } from '../models/DeliveryPartner';
 import { Farm } from '../models/Farm';
 import { Farmer } from '../models/Farmer';
 import { Inventory } from '../models/Inventory';
@@ -182,6 +183,35 @@ export async function userDetail(id: string) {
       },
     };
   }
+  if (user.role === 'delivery') {
+    const partner = await DeliveryPartner.findOne({ user: user._id }).lean();
+    if (!partner) return { ...base, actions };
+    const [active, [done]] = await Promise.all([
+      Delivery.countDocuments({ partner: partner._id, status: { $in: ['assigned', 'out_for_delivery'] } }),
+      Delivery.aggregate<{ n: number; earned: number; cash: number; km: number }>([
+        { $match: { partner: partner._id, status: 'delivered' } },
+        { $group: { _id: null, n: { $sum: 1 }, earned: { $sum: { $ifNull: ['$payout', 0] } }, cash: { $sum: { $ifNull: ['$codAmount', 0] } }, km: { $sum: '$distanceKm' } } },
+      ]),
+    ]);
+    const fresh = partner.isOnline && partner.lastSeenAt && Date.now() - partner.lastSeenAt.getTime() <= 3 * 60_000;
+    return {
+      ...base,
+      actions,
+      partner: {
+        approved: Boolean(partner.approvedAt),
+        approvedAt: partner.approvedAt,
+        vehicle: partner.vehicle,
+        online: Boolean(fresh),
+        lastSeenAt: partner.lastSeenAt,
+        location: partner.lastLocation ? { lng: partner.lastLocation.coordinates[0], lat: partner.lastLocation.coordinates[1] } : null,
+        activeJobs: active,
+        delivered: done?.n ?? 0,
+        earned: done?.earned ?? 0,
+        cashCollected: done?.cash ?? 0,
+        km: Math.round((done?.km ?? 0) * 10) / 10,
+      },
+    };
+  }
   return { ...base, actions };
 }
 
@@ -196,7 +226,7 @@ async function farmerActions(farmerId: Types.ObjectId) {
  * "Forgot password"). A welcome email tells them how; if it cannot be sent the account still
  * exists and the admin is told.
  */
-export async function createUser(adminId: string, input: { name: string; email: string; phone: string; role: 'customer' | 'farmer' }) {
+export async function createUser(adminId: string, input: { name: string; email: string; phone: string; role: 'customer' | 'farmer' | 'delivery' }) {
   if (await User.exists({ email: input.email })) {
     throw new ApiError(409, 'EMAIL_TAKEN', 'An account with this email already exists.', [{ field: 'email', message: 'Already registered' }]);
   }
@@ -205,10 +235,13 @@ export async function createUser(adminId: string, input: { name: string; email: 
   }
   const user = await User.create({ name: input.name, email: input.email, phone: input.phone, role: input.role, status: 'active' });
   if (user.role === 'farmer') await ensureFarmerForUser(user._id);
+  // Made by an admin, so approved straight away.
+  if (user.role === 'delivery') await DeliveryPartner.updateOne({ user: user._id }, { $setOnInsert: { user: user._id }, $set: { approvedAt: new Date(), approvedBy: adminId } }, { upsert: true });
   await audit(adminId, 'user.created', { type: 'user', id: user._id, label: `${user.name} (${user.role})` }, undefined, { email: user.email, phone: user.phone });
 
   const login = `${env.WEB_URL}/login`;
-  const what = user.role === 'farmer' ? 'a farmer account, so you can sell your produce' : 'an account, so you can order fresh produce';
+  const what =
+    user.role === 'farmer' ? 'a farmer account, so you can sell your produce' : user.role === 'delivery' ? 'a delivery partner account, so you can deliver Khet Se orders' : 'an account, so you can order fresh produce';
   const mail = {
     to: user.email!,
     kind: 'welcome',
@@ -231,6 +264,19 @@ export async function createUser(adminId: string, input: { name: string; email: 
     await OutboxMessage.create({ channel: 'email', user: user._id, to: mail.to, template: 'welcome', vars: {}, subject: mail.subject, text: mail.text, html: mail.html, nextAttemptAt: new Date(Date.now() + 60_000) });
   }
   return { user, welcomeEmailSent };
+}
+
+/** Approves a delivery partner (offers start reaching them) or withdraws the approval. */
+export async function setPartnerApproval(adminId: string, userId: string, approved: boolean, note?: string) {
+  const user = await User.findById(userId, 'name role');
+  if (!user || user.role !== 'delivery') throw ApiError.notFound('Delivery partner not found');
+  const partner = await DeliveryPartner.findOneAndUpdate(
+    { user: user._id },
+    { $setOnInsert: { user: user._id }, $set: approved ? { approvedAt: new Date(), approvedBy: adminId } : { approvedAt: null, approvedBy: null, isOnline: false } },
+    { upsert: true, new: true },
+  );
+  await audit(adminId, approved ? 'delivery.partner.approved' : 'delivery.partner.unapproved', { type: 'user', id: user._id, label: `${user.name} (delivery partner)` }, note);
+  return { id: userId, approved: Boolean(partner.approvedAt) };
 }
 
 export async function setStatus(adminId: string, userId: string, status: 'active' | 'suspended', reason: string) {

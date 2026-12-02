@@ -25,7 +25,7 @@ const signupSchema = z.object({
     signupToken: z.string().trim().min(20).max(100),
     name: z.string().trim().min(2, 'Name is too short').max(80),
     // Admin accounts are never self-registered.
-    role: z.enum(['customer', 'farmer']).default('customer'),
+    role: z.enum(['customer', 'farmer', 'delivery']).default('customer'),
     // Optional: used for delivery calls and order SMS.
     phone: mobile.optional().or(z.literal('').transform(() => undefined)),
   }),

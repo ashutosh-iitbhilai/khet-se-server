@@ -186,8 +186,9 @@ describe('fulfilment', () => {
     expect(await stock(cancelledListing)).toEqual(cancelledListing === tomato ? before.tomato : before.spinach);
 
     // The farmer of the cancelled part is told why.
-    const inbox = (await http().get('/api/notifications').set(auth(farmOf(gB).token))).body.data as { title: string; body: string }[];
-    expect(inbox.some((n) => n.title.includes(order.orderNumber) && /customer cancelled: Ordered by mistake/.test(n.body))).toBe(true);
+    // Notifications are written in the background: wait for it.
+    const told = async () => ((await http().get('/api/notifications').set(auth(farmOf(gB).token))).body.data as { title: string; body: string }[]).some((n) => n.title.includes(order.orderNumber) && /customer cancelled: Ordered by mistake/.test(n.body));
+    await expect.poll(told).toBe(true);
   });
 
   it("hides other people's orders", async () => {

@@ -19,6 +19,13 @@ export interface IDeliveryPartner {
   isOnline: boolean;
   /** How many accepted-but-not-delivered jobs they may hold at once. */
   maxActiveJobs: number;
+  /** Set by an admin: only approved partners are offered deliveries. Admins need no approval. */
+  approvedAt?: Date | null;
+  approvedBy?: Types.ObjectId | null;
+  /** Live position from the partner's phone while online, and when it was last sent. */
+  lastLocation?: GeoPoint;
+  lastAccuracyM?: number;
+  lastSeenAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -34,8 +41,20 @@ const partnerSchema = new Schema<IDeliveryPartner>(
     serviceRadiusKm: { type: Number, min: 1, max: 30, default: 10 },
     isOnline: { type: Boolean, default: false },
     maxActiveJobs: { type: Number, min: 1, max: 10, default: 3 },
+    approvedAt: { type: Date, default: null },
+    approvedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    lastLocation: { type: pointSchema, default: undefined },
+    lastAccuracyM: Number,
+    lastSeenAt: Date,
   },
   { timestamps: true, toJSON: jsonTransform },
 );
+// Dispatch: online partners nearest to a farm ($geoNear needs the geo key first).
+partnerSchema.index({ lastLocation: '2dsphere', isOnline: 1 });
 
 export const DeliveryPartner = model<IDeliveryPartner>('DeliveryPartner', partnerSchema);
+
+/** The partner profile of a user, created (empty, not approved) on first use. */
+export function ensurePartner(userId: string | Types.ObjectId) {
+  return DeliveryPartner.findOneAndUpdate({ user: userId }, { $setOnInsert: { user: userId } }, { upsert: true, new: true, setDefaultsOnInsert: true });
+}

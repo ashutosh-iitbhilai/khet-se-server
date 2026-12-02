@@ -27,6 +27,7 @@ import { User } from '../../models/User';
 import { ApiError } from '../../utils/ApiError';
 import { logger } from '../../utils/logger';
 import { ensureFarmerForUser } from '../../services/farmer.service';
+import { ensurePartner } from '../../models/DeliveryPartner';
 import { endAllSessions, startSession, type SessionMeta } from '../../services/session.service';
 import { PasswordReset } from '../../models/PasswordReset';
 import { emailDeliverable, sendOtp } from '../notifications';
@@ -190,7 +191,7 @@ export async function resetWithOtp(email: string, code: string, password: string
   return startSession(user, meta);
 }
 
-export type OtpRole = 'customer' | 'farmer';
+export type OtpRole = 'customer' | 'farmer' | 'delivery';
 
 /** Finishes sign-up for an email address that was just verified. The mobile number is optional. */
 export async function signupWithOtp(input: { signupToken: string; name: string; role: OtpRole; phone?: string }, meta: SessionMeta = {}) {
@@ -209,6 +210,7 @@ export async function signupWithOtp(input: { signupToken: string; name: string; 
   }
   const user = await User.create({ name: input.name, email: ch.email, phone: input.phone, role: input.role, emailVerifiedAt: new Date(), lastLoginAt: new Date() });
   if (user.role === 'farmer') await ensureFarmerForUser(user._id);
+  if (user.role === 'delivery') await ensurePartner(user._id);
   await OtpChallenge.updateOne({ _id: ch._id }, { $set: { user: user._id } });
   return startSession(user, meta);
 }

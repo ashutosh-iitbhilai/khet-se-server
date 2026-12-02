@@ -26,3 +26,12 @@ export const deliverSchema = z.object({
 });
 
 export const groupDeliverySchema = z.object({ params: z.object({ id: objectId, groupId: objectId }) });
+
+const liveLocation = z.object({ lat: latitude, lng: longitude, accuracyM: z.coerce.number().min(0).max(100000).optional() });
+
+/** Going online needs the phone's location; going offline doesn't. */
+export const presenceSchema = z.object({
+  body: z.object({ online: z.boolean(), location: liveLocation.optional() }),
+});
+
+export const locationSchema = z.object({ body: liveLocation });

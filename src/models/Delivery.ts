@@ -11,6 +11,17 @@ import { jsonTransform, pointSchema, type GeoPoint } from './common';
 export const DELIVERY_STATUSES = ['scheduled', 'requested', 'assigned', 'out_for_delivery', 'delivered', 'cancelled'] as const;
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
 
+/** One partner offered a job (dispatch.service): their answer, or null while they haven't. */
+export interface IDeliveryOffer {
+  partner: Types.ObjectId;
+  wave: number;
+  at: Date;
+  /** Straight-line km from the partner to the farm when offered. */
+  distanceKm: number;
+  response: 'accepted' | 'skipped' | 'released' | null;
+  respondedAt?: Date;
+}
+
 /**
  * The delivery run for one order group. Created when the farmer accepts the group and kept
  * in step with its status. When the farmer asks for a delivery partner it becomes a job that
@@ -35,6 +46,10 @@ export interface IDelivery {
   /** Cash the partner must collect from the customer (COD), ₹. */
   codAmount?: number;
   requestedAt?: Date;
+  /** Dispatch: who was offered the job, the current wave, and when the next wave goes out. */
+  offers: IDeliveryOffer[];
+  wave: number;
+  nextWaveAt?: Date | null;
   assignedAt?: Date;
   outAt?: Date;
   deliveredAt?: Date;
@@ -61,6 +76,24 @@ const deliverySchema = new Schema<IDelivery>(
     payout: Number,
     codAmount: Number,
     requestedAt: Date,
+    offers: {
+      type: [
+        new Schema<IDeliveryOffer>(
+          {
+            partner: { type: Schema.Types.ObjectId, ref: 'DeliveryPartner', required: true },
+            wave: { type: Number, required: true },
+            at: { type: Date, required: true },
+            distanceKm: { type: Number, required: true },
+            response: { type: String, enum: ['accepted', 'skipped', 'released', null], default: null },
+            respondedAt: Date,
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    wave: { type: Number, default: 0 },
+    nextWaveAt: { type: Date, default: null },
     assignedAt: Date,
     outAt: Date,
     deliveredAt: Date,
@@ -72,6 +105,9 @@ deliverySchema.index({ order: 1, group: 1 }, { unique: true });
 deliverySchema.index({ farmer: 1, status: 1, scheduledFor: 1 });
 // Job board: open requests near a partner (geo first so $geoNear can use it).
 deliverySchema.index({ pickupLocation: '2dsphere', status: 1 });
+// A partner's offers, and the dispatch sweep for waves that are due.
+deliverySchema.index({ 'offers.partner': 1, status: 1, updatedAt: -1 });
+deliverySchema.index({ status: 1, nextWaveAt: 1 }, { partialFilterExpression: { status: 'requested' } });
 // A partner's own jobs, newest first.
 deliverySchema.index({ partner: 1, status: 1, updatedAt: -1 });
 

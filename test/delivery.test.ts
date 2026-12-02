@@ -1,16 +1,12 @@
 /**
- * Khet Se deliveries, done by admins: a farmer hands an order's delivery to Khet Se, any admin
- * takes it, picks it up and hands it over with the customer's code. Former delivery accounts are
- * migrated to customer accounts.
+ * Khet Se deliveries as admins do them: a farmer hands an order's delivery to Khet Se, any admin
+ * can take it (the fallback when no delivery partner is around), pick it up and hand it over with
+ * the customer's code. Partner dispatch has its own tests (dispatch.test.ts).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Delivery } from '../src/models/Delivery';
-import { DeliveryPartner } from '../src/models/DeliveryPartner';
 import { Order } from '../src/models/Order';
-import { Session } from '../src/models/Session';
-import { User } from '../src/models/User';
 import { Notification } from '../src/modules/notifications';
-import { migrateDeliveryAccounts } from '../src/scripts/migrate-delivery-accounts';
 import { addListing, auth, createAdmin, createCustomer, createFarm, eastKm, http, northKm, placeOrder, RAIPUR, registerUser, useDatabase, registerWithCode } from './helpers';
 
 useDatabase();
@@ -43,11 +39,18 @@ describe('Khet Se deliveries (admins deliver)', () => {
   const board = (token: string) => http().get('/api/delivery/jobs/available').set(auth(token));
   const jobOf = async (orderId: string) => (await Delivery.findOne({ order: orderId }))!;
 
-  it('has no delivery account type: sign-up refuses it and only admins reach delivery pages', async () => {
-    const res = await registerWithCode({ name: 'Rider', phone: '9811100001', password: 'pass1234', role: 'delivery' });
-    expect(res.status).toBe(400);
+  it('delivery partners sign up as such and see only their own work; admins see every open delivery', async () => {
+    const res = await registerWithCode({ name: 'Rider One', email: 'rider.one@test.khetse', phone: '9811100001', password: 'pass1234', role: 'delivery' });
+    expect(res.status).toBe(201);
+    expect(res.body.data.user.role).toBe('delivery');
+    const rider = res.body.data.token as string;
+    // New partners wait for approval and don't get the admins' full list of open deliveries.
+    expect((await http().get('/api/delivery/profile').set(auth(rider))).body.data.profile).toMatchObject({ approved: false, online: false });
+    expect((await board(rider)).status).toBe(403);
+    expect((await http().get('/api/delivery/offers').set(auth(rider))).status).toBe(200);
     const c = await registerUser('customer');
     expect((await board(c.token)).status).toBe(403);
+    expect((await http().get('/api/delivery/offers').set(auth(c.token))).status).toBe(403);
     expect((await board(farm.token)).status).toBe(403);
     // An admin gets a courier profile on first use; no setup is needed to see open deliveries.
     const profile = await http().get('/api/delivery/profile').set(auth(admin.token)).expect(200);
@@ -172,26 +175,5 @@ describe('Khet Se deliveries (admins deliver)', () => {
     const placed = await placeOrder(c.token, c.addressId, [{ listing, quantity: 1 }]);
     const group = placed.body.data.order.groups[0];
     expect((await request({ orderId: placed.body.data.order.id, groupId: group._id })).status).toBe(409);
-  });
-
-  it('migrates old delivery accounts to customers, signs them out and frees their untaken deliveries', async () => {
-    const o = await acceptedOrder();
-    await request(o).expect(200);
-    const job = await jobOf(o.orderId);
-    // An old-style rider who had taken this delivery.
-    const rider = await registerUser('customer');
-    await User.collection.updateOne({ _id: new (await import('mongoose')).Types.ObjectId(rider.user.id) }, { $set: { role: 'delivery' } });
-    const profile = await DeliveryPartner.create({ user: rider.user.id });
-    await Delivery.updateOne({ _id: job._id }, { $set: { status: 'assigned', partner: profile._id } });
-    await Order.updateOne({ _id: o.orderId, 'groups._id': o.groupId }, { $set: { 'groups.$.courier': { partner: profile._id, name: 'Old Rider' } } });
-
-    const r = await migrateDeliveryAccounts();
-    expect(r).toEqual({ converted: 1, released: 1 });
-    expect((await User.findById(rider.user.id))!.role).toBe('customer');
-    expect(await Session.countDocuments({ user: rider.user.id, revokedAt: null })).toBe(0);
-    expect(await Delivery.findById(job._id)).toMatchObject({ status: 'requested', partner: null });
-    expect((await Order.findById(o.orderId))!.groups[0]!.courier).toBeUndefined();
-    // Running it again changes nothing.
-    expect(await migrateDeliveryAccounts()).toEqual({ converted: 0, released: 0 });
   });
 });

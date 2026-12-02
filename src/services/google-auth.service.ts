@@ -47,6 +47,7 @@ export function safeNext(next: unknown): string | undefined {
 export function homeForRole(role: string) {
   if (role === 'farmer') return '/farmer';
   if (role === 'admin') return '/admin';
+  if (role === 'delivery') return '/delivery';
   return '/';
 }
 

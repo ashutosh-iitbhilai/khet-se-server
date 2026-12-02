@@ -22,6 +22,10 @@ export async function user(req: Request, res: Response) {
 export async function createUser(req: Request, res: Response) {
   res.status(201).json({ success: true, data: await admin.createUser(me(req), req.body) });
 }
+export async function partnerApproval(req: Request, res: Response) {
+  res.json({ success: true, data: await admin.setPartnerApproval(me(req), req.params.id, req.body.approved, req.body.note) });
+}
+
 export async function setStatus(req: Request, res: Response) {
   res.json({ success: true, data: await admin.setStatus(me(req), req.params.id, req.body.status, req.body.reason) });
 }

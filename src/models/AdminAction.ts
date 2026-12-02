@@ -22,6 +22,8 @@ export const ADMIN_ACTIONS = [
   'user.reactivated',
   'order.group.cancelled',
   'order.refund.recorded',
+  'delivery.partner.approved',
+  'delivery.partner.unapproved',
 ] as const;
 export type AdminActionType = (typeof ADMIN_ACTIONS)[number];
 

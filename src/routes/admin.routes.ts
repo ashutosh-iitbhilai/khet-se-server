@@ -16,6 +16,7 @@ import {
   orderIdSchema,
   recordRefundSchema,
   setStatusSchema,
+  partnerApprovalSchema,
   userIdSchema,
   verificationQueueSchema,
 } from '../validators/admin.validator';
@@ -30,6 +31,7 @@ router.get('/users', validate(listUsersSchema), asyncHandler(ctrl.users));
 router.post('/users', validate(createUserSchema), asyncHandler(ctrl.createUser));
 router.get('/users/:id', validate(userIdSchema), asyncHandler(ctrl.user));
 router.patch('/users/:id/status', validate(setStatusSchema), asyncHandler(ctrl.setStatus));
+router.patch('/users/:id/delivery-partner', validate(partnerApprovalSchema), asyncHandler(ctrl.partnerApproval));
 router.get('/verification', validate(verificationQueueSchema), asyncHandler(ctrl.verificationQueue));
 router.post('/farmers/:id/verification', validate(decideVerificationSchema), asyncHandler(ctrl.decideVerification));
 router.get('/orders', validate(listOrdersSchema), asyncHandler(ctrl.orders));

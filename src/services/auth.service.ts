@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { User, type UserDocument } from '../models/User';
 import { ApiError } from '../utils/ApiError';
 import { ensureFarmerForUser } from './farmer.service';
+import { ensurePartner } from '../models/DeliveryPartner';
 import { startSession, type IssuedTokens, type SessionMeta } from './session.service';
 import { consumeSignupCode, otpAvailable } from '../modules/otp-auth/service';
 import type { LoginInput, RegisterInput } from '../validators/auth.validator';
@@ -51,6 +52,8 @@ export async function register(input: RegisterInput, meta: SessionMeta = {}, opt
 
   // Farmers get an (empty) profile immediately so the dashboard can guide onboarding.
   if (user.role === 'farmer') await ensureFarmerForUser(user._id);
+  // Delivery partners get a profile waiting for an admin's approval.
+  if (user.role === 'delivery') await ensurePartner(user._id);
 
   return startSession(user, meta);
 }

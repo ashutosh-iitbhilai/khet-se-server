@@ -10,6 +10,7 @@ import { logger } from '../utils/logger';
 import { expireCertificates } from '../modules/farmer-onboarding';
 import { expireBatches } from '../modules/listings';
 import { dispatchOutbox } from '../modules/notifications';
+import { dispatchDue } from '../services/dispatch.service';
 
 interface Job {
   name: string;
@@ -18,6 +19,15 @@ interface Job {
 }
 
 const JOBS: Job[] = [
+  {
+    // Delivery offers: the next, wider wave for jobs nobody has taken yet.
+    name: 'dispatch-deliveries',
+    everyMs: 10_000,
+    run: async () => {
+      const r = await dispatchDue();
+      if (r.offered) logger.info(`Offered ${r.offered} delivery job(s) to more partners`);
+    },
+  },
   {
     // SMS and email from the notifications outbox, with retries.
     name: 'dispatch-notifications',

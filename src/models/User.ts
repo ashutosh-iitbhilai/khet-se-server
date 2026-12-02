@@ -2,10 +2,10 @@ import { Schema, model, type HydratedDocument, type Model } from 'mongoose';
 import bcrypt from 'bcryptjs';
 
 /**
- * Admins also do the deliveries; there is no separate delivery account
- * (former delivery accounts were turned into customer accounts, see scripts/migrate-workflows).
+ * "delivery" = a delivery partner: picks parcels up from farms and delivers them, once an admin
+ * has approved them (DeliveryPartner.approvedAt). Admins can also deliver.
  */
-export const USER_ROLES = ['customer', 'farmer', 'admin'] as const;
+export const USER_ROLES = ['customer', 'farmer', 'delivery', 'admin'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 export const USER_STATUSES = ['active', 'suspended'] as const;

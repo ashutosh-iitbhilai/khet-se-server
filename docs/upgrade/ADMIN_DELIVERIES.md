@@ -1,3 +1,5 @@
+> **Superseded:** delivery partner accounts are back (role `delivery`, admin approval, live-location dispatch). See `docs/DELIVERY_PARTNERS.md`. The account migration described below was removed and no longer runs.
+
 # Admins Do the Deliveries (Delivery Account Merged into Admin)
 
 Status: implemented and tested.
