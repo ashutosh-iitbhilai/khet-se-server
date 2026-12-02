@@ -256,7 +256,9 @@ describe('journey: everyone sees the finished order', () => {
     const { farmer, customer, partner } = story;
     expect((await http().get('/api/delivery/jobs/available').set(auth(customer!.token))).status).toBe(403);
     expect((await http().get('/api/delivery/jobs/available').set(auth(farmer!.token))).status).toBe(403);
-    expect((await http().get('/api/orders/farmer?view=incoming').set(auth(partner!.token))).status).toBe(403);
+    // Admins (who deliver here) can do anything, including the farmer pages of their own account.
+    expect((await http().get('/api/orders/farmer?view=incoming').set(auth(partner!.token))).status).toBe(200);
+    expect((await http().get('/api/orders/farmer?view=incoming').set(auth(customer!.token))).status).toBe(403);
     expect((await http().post('/api/inventory').set(auth(customer!.token)).send({})).status).toBe(403);
     // A browser session (cookies) works across the whole journey too.
     const browser = request.agent(app);

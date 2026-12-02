@@ -3,6 +3,7 @@ import type { ClientSession, FilterQuery, Types } from 'mongoose';
 import { Order, type GroupStatus, type IOrder, type OrderDocument, type PaymentMethod } from '../../models/Order';
 import { Address } from '../../models/Address';
 import { Delivery } from '../../models/Delivery';
+import { Farmer } from '../../models/Farmer';
 import { User } from '../../models/User';
 import { ORDERS, acceptDeadline } from '../../config/orders';
 import { invalidateRecommendations } from '../../config/cache';
@@ -75,7 +76,7 @@ export async function placeOrder(customerId: string, idempotencyKey: string, inp
     User.findById(customerId, 'status role'),
   ]);
   // Checked here as well as in the login token, which keeps the old role for up to 15 minutes.
-  if (customer?.status !== 'active' || customer.role !== 'customer') throw ApiError.forbidden('Your account cannot place orders');
+  if (customer?.status !== 'active' || !['customer', 'admin'].includes(customer.role)) throw ApiError.forbidden('Your account cannot place orders');
   if (!address) throw ApiError.notFound('Delivery address not found');
 
   const [lng, lat] = address.location.coordinates;
@@ -83,6 +84,13 @@ export async function placeOrder(customerId: string, idempotencyKey: string, inp
 
   if (q.issues.length || q.groups.length === 0) {
     throw new ApiError(409, 'CART_CHANGED', 'Some items in your cart need attention', publicQuote(q));
+  }
+  // An admin who also sells can't order from their own farm.
+  if (customer.role === 'admin') {
+    const own = await Farmer.findOne({ user: customerId }, '_id').lean();
+    if (own && q.groups.some((g) => String(g.farmer) === String(own._id))) {
+      throw new ApiError(409, 'OWN_FARM', 'You can’t order from your own farm. Remove its products from the cart.');
+    }
   }
   if (Math.abs(q.grandTotal - input.expectedTotal) > 0.009) {
     throw new ApiError(409, 'PRICE_CHANGED', 'Prices or delivery fees changed since you last checked. Please review the new total.', publicQuote(q));

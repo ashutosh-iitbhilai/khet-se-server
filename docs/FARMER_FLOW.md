@@ -12,6 +12,7 @@ Choose one of these:
 | Code by email | `/login` → Code by email → new email | Name, role "Sell my produce", mobile (optional) |
 | Made by an admin | Admin → People → New account | Name, email, mobile. The farmer logs in with a code by email |
 | Already a customer | Account → Profile → **Start selling** | No open orders. The same account becomes a farmer account |
+| Admin | Admin sidebar → **Sell (my farm)** | Nothing: an admin account can also sell and shop (its farmer profile is created on first use; it still needs verification). It can't order from its own farm |
 
 A farmer profile and an empty application are created at once. The dashboard then shows the next step.
 
@@ -81,6 +82,6 @@ Tests for these rules: `test/duplicates.test.ts`.
 
 ## Not covered yet
 
-- A farmer can't shop (decided: only customer → farmer).
+- A farmer can't shop (decided: only customer → farmer). Admins can do everything: sell, shop and run the admin panel.
 - After "Start selling", past customer orders are no longer shown to that account.
 - Photos per harvest batch and inspections: Phase 3.

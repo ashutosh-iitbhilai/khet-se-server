@@ -131,3 +131,33 @@ describe('a customer starts selling with the same account', () => {
     expect(signup.body.error.message).toContain('Start selling');
   });
 });
+
+describe('an admin can do anything with one account', () => {
+  it('sells as a farmer and shops as a customer, but never from their own farm', async () => {
+    const admin = await createAdmin('All Roles Admin');
+    const A = auth(admin.token);
+    // Farmer side: profile created on first use, farm, application, verified by an admin.
+    await http().get('/api/onboarding/me').set(A).expect(200);
+    const farm = await http().post('/api/farms').set(A).send(farmBody('Admin Farm', { lng: RAIPUR.lng + 0.2, lat: RAIPUR.lat })).expect(201);
+    await submitApplication(admin.token);
+    const farmer = await Farmer.findOne({ user: admin.id }).lean();
+    await http().post(`/api/admin/farmers/${farmer!._id}/verification`).set(A).send({ profile: 'verified' }).expect(200);
+    const own = await addListing(admin.token, 'onion');
+    expect(farm.body.data.farm.id).toBeTruthy();
+
+    // Customer side: address and an order from another farm.
+    const addr = await http().post('/api/addresses').set(A).send({ name: 'Admin', phone: '9876543210', line1: 'House 1, Test Lane', city: 'Raipur', pincode: '492001', location: RAIPUR }).expect(201);
+    const f = await createFarm();
+    const theirs = await addListing(f.token, 'tomato');
+    expect((await placeOrder(admin.token, addr.body.data.address.id, [{ listing: theirs, quantity: 1 }])).status).toBe(201);
+    await http().get('/api/orders/my-orders').set(A).expect(200);
+
+    // Not from their own farm.
+    const near = await http().post('/api/addresses').set(A).send({ name: 'Admin', phone: '9876543210', line1: 'Farm gate', city: 'Raipur', pincode: '492001', location: { lng: RAIPUR.lng + 0.2, lat: RAIPUR.lat } }).expect(201);
+    const mine = await placeOrder(admin.token, near.body.data.address.id, [{ listing: own, quantity: 1 }], { at: { lng: RAIPUR.lng + 0.2, lat: RAIPUR.lat } });
+    expect(mine.body.error.code).toBe('OWN_FARM');
+
+    // Other roles still can't use admin pages.
+    expect((await http().get('/api/admin/overview').set(auth(f.token))).status).toBe(403);
+  });
+});

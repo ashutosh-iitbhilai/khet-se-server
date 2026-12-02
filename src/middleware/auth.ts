@@ -50,11 +50,19 @@ export const optionalAuth: RequestHandler = (req, _res, next) => {
   next();
 };
 
-/** Restricts a route to the given roles. Use after `authenticate`. */
+/**
+ * Restricts a route to the given roles. Use after `authenticate`.
+ * Admins can do anything: they also pass farmer and customer routes, so one admin account can
+ * sell (its own farmer profile is created on first use) and shop.
+ */
 export const authorize =
   (...roles: UserRole[]): RequestHandler =>
   (req, _res, next) => {
     if (!req.auth) return next(ApiError.unauthorized());
-    if (!roles.includes(req.auth.role)) return next(ApiError.forbidden());
-    next();
+    if (roles.includes(req.auth.role)) return next();
+    if (req.auth.role !== 'admin') return next(ApiError.forbidden());
+    if (!roles.includes('farmer')) return next();
+    import('../services/farmer.service')
+      .then(({ ensureFarmerForUser }) => ensureFarmerForUser(req.auth!.userId))
+      .then(() => next(), next);
   };
