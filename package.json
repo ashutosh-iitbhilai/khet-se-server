@@ -29,7 +29,8 @@
     "workload": "tsx src/scripts/workload.ts",
     "reservations:check": "tsx src/scripts/check-reservations.ts",
     "reservations:check:prod": "node dist/scripts/check-reservations.js",
-    "email:check": "tsx src/scripts/email-check.ts"
+    "email:check": "tsx src/scripts/email-check.ts",
+    "seed:region": "tsx src/scripts/seed-region.ts"
   },
   "engines": {
     "node": ">=18.18"
