@@ -1,8 +1,13 @@
+import * as analyticsService from '../services/analytics.service';
 import type { Request, Response } from 'express';
 import * as admin from '../services/admin.service';
 
 const me = (req: Request) => req.auth!.userId;
 type Paged = { page: number; limit: number };
+
+export async function analytics(req: Request, res: Response) {
+  res.json({ success: true, data: await analyticsService.analytics(Number(req.query.days ?? 90)) });
+}
 
 export async function overview(_req: Request, res: Response) {
   res.json({ success: true, data: await admin.overview() });

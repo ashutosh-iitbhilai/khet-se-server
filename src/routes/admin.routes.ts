@@ -4,6 +4,7 @@ import { authenticate, authorize } from '../middleware/auth';
 import { validate } from '../middleware/validate';
 import { asyncHandler } from '../utils/asyncHandler';
 import {
+  analyticsSchema,
   auditSchema,
   cancelGroupSchema,
   createUserSchema,
@@ -24,6 +25,7 @@ const router = Router();
 router.use(authenticate, authorize('admin'));
 
 router.get('/overview', asyncHandler(ctrl.overview));
+router.get('/analytics', validate(analyticsSchema), asyncHandler(ctrl.analytics));
 router.get('/users', validate(listUsersSchema), asyncHandler(ctrl.users));
 router.post('/users', validate(createUserSchema), asyncHandler(ctrl.createUser));
 router.get('/users/:id', validate(userIdSchema), asyncHandler(ctrl.user));

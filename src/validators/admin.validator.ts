@@ -77,3 +77,8 @@ export const GROUP_STATUS_VALUES = GROUP_STATUSES;
 export const emailLogSchema = z.object({
   query: z.object({ status: z.enum(['sent', 'failed', 'logged']).optional(), q: z.string().trim().max(120).optional(), ...pagination }),
 });
+
+/** Days of history for the analytics page. */
+export const analyticsSchema = z.object({
+  query: z.object({ days: z.coerce.number().refine((d) => [7, 30, 90, 365].includes(d), 'Choose 7, 30, 90 or 365 days').default(90) }),
+});
