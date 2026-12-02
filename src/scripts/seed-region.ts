@@ -15,6 +15,9 @@
  * random one, printed once). Run `npm run seed:logins` afterwards for a list of logins.
  * Refused when NODE_ENV=production, unless the server is a demo or staging server and the
  * command says so: `node dist/scripts/seed-region.js --demo-server` (add `--remove` to delete).
+ *
+ * `--orders` also adds ~160 demo orders from the demo customers over the last 60 days (for the
+ * admin Analytics page); `--remove-orders` deletes just those.
  */
 import crypto from 'crypto';
 
@@ -130,7 +133,14 @@ async function main() {
   await connectDatabase();
   try {
     if (process.argv.includes('--remove')) await remove();
-    else await seed(process.env.DEMO_PASSWORD);
+    else if (process.argv.includes('--remove-orders')) await removeOrders();
+    else {
+      await seed(process.env.DEMO_PASSWORD);
+      if (process.argv.includes('--orders')) {
+        await seedOrders();
+        await new Promise((r) => setTimeout(r, 3000)); // let order notifications finish writing
+      }
+    }
   } finally {
     await disconnectDatabase();
   }
@@ -204,6 +214,186 @@ async function seed(demoPassword?: string) {
   console.log(`Demo region ready: ${madeFarms} new farms with ${madeListings} products, ${madeCustomers} new customers (Durg–Bhilai and around)`);
   if (!demoPassword && (madeFarms || madeCustomers)) console.log(`Password for the new demo accounts: ${password}`);
   console.log('Logins: npm run seed:logins (writes .demo-logins.md). Remove everything: npm run seed:region -- --remove');
+}
+
+// ─── Demo orders (admin Analytics) ──────────────────────────────────────────
+
+/** Delivery spots for demo orders: [locality, city, pincode, lat, lng, weight]. Busier areas order more. */
+const ORDER_SPOTS: [string, string, string, number, number, number][] = [
+  ['Sector 6', 'Bhilai', '490006', 21.2085, 81.379, 9],
+  ['Sector 10', 'Bhilai', '490006', 21.196, 81.37, 6],
+  ['Nehru Nagar', 'Bhilai', '490020', 21.215, 81.345, 8],
+  ['Supela', 'Bhilai', '490023', 21.202, 81.355, 7],
+  ['Smriti Nagar', 'Bhilai', '490020', 21.221, 81.328, 5],
+  ['Risali', 'Bhilai', '490006', 21.177, 81.362, 5],
+  ['Civil Lines', 'Durg', '491001', 21.19, 81.285, 7],
+  ['Padmanabhpur', 'Durg', '491001', 21.206, 81.295, 5],
+  ['Sindhiya Nagar', 'Durg', '491001', 21.185, 81.27, 4],
+  ['Station Road', 'Kumhari', '490042', 21.266, 81.509, 3],
+  ['Charoda', 'Bhilai', '490025', 21.24, 81.466, 3],
+  ['Bhilai-3', 'Bhilai', '490021', 21.226, 81.447, 3],
+  ['Shankar Nagar', 'Raipur', '492007', 21.245, 81.66, 4],
+  ['Tatibandh', 'Raipur', '492099', 21.2585, 81.585, 3],
+];
+const ORDER_TARGET = 160;
+const ORDER_KEY = 'demo-region-order-';
+/** Order hours (India time), weighted towards morning and evening. */
+const ORDER_HOURS = [7, 8, 8, 9, 9, 10, 11, 12, 13, 16, 17, 18, 18, 19, 19, 20, 20, 21];
+const HOUR = 3_600_000;
+
+/** Small seeded random generator, so reruns make the same data. */
+function seeded(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+async function seedOrders() {
+  const { User } = await import('../models/User');
+  const { Farmer } = await import('../models/Farmer');
+  const { Address } = await import('../models/Address');
+  const { Inventory } = await import('../models/Inventory');
+  const { Order } = await import('../models/Order');
+  const { Payment } = await import('../models/Payment');
+  const { toPoint } = await import('../models/common');
+  const { distanceM } = await import('../core/geo');
+  const { placeOrder, quote, transitionGroup } = await import('../services/order/order.service');
+
+  const have = await Order.countDocuments({ idempotencyKey: new RegExp(`^${ORDER_KEY}`) });
+  if (have >= ORDER_TARGET) return console.log(`Demo orders already there (${have}).`);
+  const customers = await User.find({ email: new RegExp(`@${DOMAIN.replace(/\./g, '\\.')}$`), role: 'customer' }, '_id name phone').sort({ phone: 1 }).lean();
+  const farmerIds = (await Farmer.find({ user: { $in: await User.find({ email: new RegExp(`@${DOMAIN.replace(/\./g, '\\.')}$`), role: 'farmer' }).distinct('_id') } }, '_id').lean()).map((f) => f._id);
+  const listings = await Inventory.find({ farmer: { $in: farmerIds }, isActive: true, quantityAvailable: { $gte: 6 } }, '_id farmLocation minOrderQty').lean();
+  if (!customers.length || !listings.length) return console.log('Run the region seed first (no demo customers or listings).');
+
+  const rand = seeded(20261202 + have);
+  const totalWeight = ORDER_SPOTS.reduce((a, x) => a + x[5], 0);
+  const pickSpot = () => {
+    let r = rand() * totalWeight;
+    for (const spot of ORDER_SPOTS) if ((r -= spot[5]) < 0) return spot;
+    return ORDER_SPOTS[0]!;
+  };
+  const addressCache = new Map<string, string>();
+  const now = Date.now();
+  const tally: Record<string, number> = {};
+  let made = 0;
+
+  // Keys continue after the highest one already used, so a rerun only tops up.
+  const used = (await Order.find({ idempotencyKey: new RegExp(`^${ORDER_KEY}`) }, 'idempotencyKey').lean()).map((o) => Number(o.idempotencyKey.slice(ORDER_KEY.length)) || 0);
+  let key = used.length ? Math.max(...used) + 1 : 0;
+  for (let tries = 0; have + made < ORDER_TARGET && tries < ORDER_TARGET * 3; tries++) {
+    const i = key++;
+    const cust = customers[i % customers.length]!;
+    const [locality, city, pincode, lat0, lng0] = pickSpot();
+    // A few houses per locality (jittered ~300 m), each a saved address of this customer.
+    const house = Math.floor(rand() * 3);
+    const at = { lat: lat0 + (house - 1) * 0.003, lng: lng0 + ((house * 7) % 3 - 1) * 0.003 };
+    const addrKey = `${cust._id}:${locality}:${house}`;
+    let addressId = addressCache.get(addrKey);
+    if (!addressId) {
+      const existing = await Address.findOne({ user: cust._id, line1: `House ${house + 1}, ${locality}` }, '_id').lean();
+      addressId = String(
+        existing?._id ??
+          (await Address.create({ user: cust._id, name: cust.name, phone: cust.phone, line1: `House ${house + 1}, ${locality}`, city, pincode, location: toPoint(at.lng, at.lat) }))._id,
+      );
+      addressCache.set(addrKey, addressId);
+    }
+
+    // 1–3 products from farms that deliver here.
+    const near = listings.filter((l) => distanceM(at, { lng: l.farmLocation.coordinates[0], lat: l.farmLocation.coordinates[1] }) <= 12_000);
+    if (!near.length) continue;
+    const want = 1 + Math.floor(rand() * 3);
+    const chosen = new Set<string>();
+    while (chosen.size < Math.min(want, near.length)) chosen.add(String(near[Math.floor(rand() * near.length)]!._id));
+    const candidates = [...chosen].map((id) => ({ listing: id, quantity: 1 + Math.floor(rand() * 2) }));
+    const check = await quote(candidates, at);
+    const bad = new Set(check.issues.map((x) => x.listing));
+    const items = candidates.filter((c) => !bad.has(c.listing));
+    if (!items.length) continue;
+    const q = await quote(items, at);
+    if (q.issues.length) continue;
+    const { order, replayed } = await placeOrder(String(cust._id), `${ORDER_KEY}${i}`, { items, addressId, paymentMethod: 'cod', expectedTotal: q.grandTotal });
+    if (replayed) continue;
+
+    // When: mostly recent days, at shopping hours (India time).
+    const daysAgo = Math.floor(Math.pow(rand(), 1.35) * 60);
+    const hour = ORDER_HOURS[Math.floor(rand() * ORDER_HOURS.length)]!;
+    const day = new Date(now + 330 * 60_000 - daysAgo * 86_400_000);
+    let placedAt = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), hour, Math.floor(rand() * 60)) - 330 * 60_000;
+    if (placedAt > now - HOUR) placedAt = now - (1 + Math.floor(rand() * 5)) * HOUR; // today: a few hours ago
+
+    // What happened: old orders mostly delivered; today's still open.
+    const old = now - placedAt > 30 * HOUR;
+    const r = rand();
+    const outcome = old ? (r < 0.86 ? 'delivered' : r < 0.93 ? 'rejected' : 'cancelled') : r < 0.4 ? 'pending' : r < 0.75 ? 'accepted' : 'packed';
+    const path: Record<string, ('accepted' | 'packed' | 'out_for_delivery' | 'delivered' | 'rejected')[]> = {
+      delivered: ['accepted', 'packed', 'out_for_delivery', 'delivered'],
+      rejected: ['rejected'],
+      accepted: ['accepted'],
+      packed: ['accepted', 'packed'],
+      pending: [],
+      cancelled: [],
+    };
+    for (const g of order.groups) {
+      const gid = String(g._id);
+      if (outcome === 'cancelled') {
+        await transitionGroup(String(order._id), gid, 'cancelled', { actor: 'customer', customerId: String(cust._id), note: 'Ordered by mistake' });
+        continue;
+      }
+      for (const step of path[outcome]!) {
+        await transitionGroup(String(order._id), gid, step, {
+          actor: 'farmer',
+          note: step === 'rejected' ? 'Not enough stock today' : undefined,
+          code: step === 'delivered' ? g.handoverCode : undefined,
+          deliveryDate: step === 'accepted' ? new Date(placedAt + 20 * HOUR) : undefined,
+        });
+      }
+    }
+
+    // Move the order and its steps back to when it "happened": accepted 0.5–6 h after placing,
+    // delivered 6–30 h after, never later than now.
+    const fresh = (await Order.findById(order._id).lean())!;
+    const acceptAfter = (0.5 + rand() * 5.5) * HOUR;
+    const deliverAfter = (6 + rand() * 24) * HOUR;
+    const stepAt = (status: string, k: number) =>
+      Math.min(
+        now - 60_000,
+        placedAt + (status === 'pending' ? 0 : status === 'accepted' || status === 'rejected' || status === 'cancelled' ? acceptAfter : status === 'packed' ? acceptAfter + HOUR : status === 'out_for_delivery' ? deliverAfter - 2 * HOUR : deliverAfter) + k * 1000,
+      );
+    const groups = fresh.groups.map((g) => ({
+      ...g,
+      acceptBy: new Date(placedAt + 24 * HOUR),
+      history: g.history.map((h: { status: string; at: Date }, k: number) => ({ ...h, at: new Date(stepAt(h.status, k)) })),
+    }));
+    const d = new Date(placedAt + 330 * 60_000);
+    const ymd = `${String(d.getUTCFullYear()).slice(2)}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
+    const last = Math.max(placedAt, ...groups.flatMap((g) => g.history.map((h: { at: Date }) => h.at.getTime())));
+    await Order.collection.updateOne(
+      { _id: order._id },
+      { $set: { groups, orderNumber: fresh.orderNumber.replace(/^KS\d{6}/, `KS${ymd}`), createdAt: new Date(placedAt), updatedAt: new Date(last) } },
+    );
+    await Payment.collection.updateMany({ order: order._id }, { $set: { createdAt: new Date(placedAt), updatedAt: new Date(last) } });
+    tally[outcome] = (tally[outcome] ?? 0) + 1;
+    made++;
+  }
+  console.log(`Demo orders: ${made} added (${Object.entries(tally).map(([k, v]) => `${v} ${k}`).join(', ')}).`);
+}
+
+/** Deletes the demo orders made by --orders (open ones give their reserved stock back). */
+async function removeOrders() {
+  const { Order } = await import('../models/Order');
+  const { Payment } = await import('../models/Payment');
+  const { Delivery } = await import('../models/Delivery');
+  const { fixReservationDrift } = await import('../services/order/reservation-audit.service');
+  const ids = (await Order.find({ idempotencyKey: new RegExp(`^${ORDER_KEY}`) }, '_id').lean()).map((o) => o._id);
+  await Payment.deleteMany({ order: { $in: ids } });
+  await Delivery.deleteMany({ order: { $in: ids } });
+  const { deletedCount } = await Order.deleteMany({ _id: { $in: ids } });
+  const fixed = await fixReservationDrift();
+  console.log(`Demo orders removed: ${deletedCount} (reserved stock corrected on ${fixed.fixed} listings).`);
 }
 
 /** Deletes every @demo.khetse.test account and what belongs to it (audit records are kept). */

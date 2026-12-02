@@ -327,14 +327,20 @@ describe('email through SMTP (Gmail)', () => {
       return { messageId: '<abc@gmail.com>', accepted: [m.to], rejected: [] } as never;
     });
     try {
-      await http().post('/api/auth/otp/request').send({ email: 'someone.else@gmail.test' }).expect(200);
-      expect(sent[0]).toMatchObject({ from: 'Khet Se <khetse.test@gmail.com>', to: 'someone.else@gmail.test', subject: 'Your Khet Se login code' });
-      expect(await EmailLog.findOne({ to: 'someone.else@gmail.test' }).lean()).toMatchObject({ provider: 'smtp', status: 'sent', providerId: '<abc@gmail.com>' });
+      await http().post('/api/auth/otp/request').send({ email: 'someone.else@gmail.com' }).expect(200);
+      expect(sent[0]).toMatchObject({ from: 'Khet Se <khetse.test@gmail.com>', to: 'someone.else@gmail.com', subject: 'Your Khet Se login code' });
+      expect(await EmailLog.findOne({ to: 'someone.else@gmail.com' }).lean()).toMatchObject({ provider: 'smtp', status: 'sent', providerId: '<abc@gmail.com>' });
 
       spy.mockRejectedValueOnce(new Error('535-5.7.8 Username and Password not accepted'));
-      expect((await http().post('/api/auth/otp/request').send({ email: 'smtp-down@gmail.test' })).status).toBe(502);
-      expect(await OtpChallenge.countDocuments({ email: 'smtp-down@gmail.test' })).toBe(0);
-      expect(await EmailLog.findOne({ to: 'smtp-down@gmail.test' }).lean()).toMatchObject({ status: 'failed', error: expect.stringContaining('535') });
+      expect((await http().post('/api/auth/otp/request').send({ email: 'smtp-down@gmail.com' })).status).toBe(502);
+      expect(await OtpChallenge.countDocuments({ email: 'smtp-down@gmail.com' })).toBe(0);
+
+      // Demo and test addresses are never sent to Gmail (they would bounce); the log says so.
+      const before = sent.length;
+      await http().post('/api/auth/otp/request').send({ email: 'c-durg-civil@demo.khetse.test' }).expect(200);
+      expect(sent.length).toBe(before);
+      expect(await EmailLog.findOne({ to: 'c-durg-civil@demo.khetse.test' }).lean()).toMatchObject({ status: 'logged', error: expect.stringMatching(/test or demo/) });
+      expect(await EmailLog.findOne({ to: 'smtp-down@gmail.com' }).lean()).toMatchObject({ status: 'failed', error: expect.stringContaining('535') });
     } finally {
       spy.mockRestore();
       Object.assign(env, { EMAIL_PROVIDER: was.provider, EMAIL_FROM: was.from });

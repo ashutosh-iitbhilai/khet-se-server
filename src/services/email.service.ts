@@ -33,7 +33,7 @@ const maskCodes = (s: string) => s.replace(/\b\d{4,8}\b/g, '••••••')
 
 /** Records the attempt; logging must never break sending. */
 async function record(mail: Email, status: 'sent' | 'failed' | 'logged', extra: { providerId?: string; error?: string } = {}) {
-  if (env.NODE_ENV === 'test' && status === 'logged') return;
+  if (env.NODE_ENV === 'test' && status === 'logged' && !extra.error) return;
   await EmailLog.create({ kind: mail.kind ?? 'other', to: mail.to, subject: maskCodes(mail.subject), provider: env.EMAIL_PROVIDER, status, ...extra }).catch((err) =>
     logger.warn(`Email log not written: ${(err as Error).message}`),
   );
@@ -68,7 +68,18 @@ export const verifySmtp = () => smtp().verify();
  * or logs it in development.
  * Throws on failure; callers decide whether that should reach the user.
  */
+/**
+ * Reserved test domains (RFC 2606/6761) and the demo accounts' domain can't receive mail: sending
+ * there through Gmail only produces bounces in the sender's inbox.
+ */
+export const undeliverable = (to: string) => /@([a-z0-9-]+\.)*(test|example|invalid|localhost)$|@example\.(com|net|org)$/i.test(to.trim());
+
 export async function sendEmail(mail: Email): Promise<void> {
+  if (env.EMAIL_PROVIDER !== 'log' && undeliverable(mail.to)) {
+    logger.info(`Email "${mail.kind ?? 'other'}" to ${mail.to} not sent: test address`);
+    await record(mail, 'logged', { error: 'Not sent: test or demo address' });
+    return;
+  }
   switch (env.EMAIL_PROVIDER) {
     case 'smtp': {
       try {
