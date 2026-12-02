@@ -108,16 +108,38 @@ describe('OTP login by email', () => {
     expect((await requestCode(email)).body.error.code).toBe('OTP_LIMIT');
   });
 
-  it('expires codes and keeps a new code from reviving an old one', async () => {
+  it('accepts a late-arriving earlier code, once, and never an expired one', async () => {
+    let email = uniqueEmail();
+    const ask = async () => {
+      // Move earlier codes back a minute (past the resend wait), keeping their order.
+      await OtpChallenge.collection.updateMany({ email }, [{ $set: { createdAt: { $subtract: ['$createdAt', 60_000] } } }]);
+      await requestCode(email).expect(200);
+      return codeFor(email)!;
+    };
+    const first = await ask();
+    const second = await ask();
+    // The first email arrives late: its code still works, and then neither code works again.
+    await verify(email, first).expect(200);
+    if (first !== second) expect((await verify(email, second)).body.error.code).toBe('OTP_EXPIRED');
+
+    // Only the newest three codes count.
+    email = uniqueEmail();
+    const codes = [await ask(), await ask(), await ask(), await ask()];
+    if (!codes.slice(1).includes(codes[0]!)) expect((await verify(email, codes[0]!)).body.error.code).toBe('OTP_INVALID');
+    await OtpChallenge.updateMany({ email }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await verify(email, codes[3]!)).body.error.code).toBe('OTP_EXPIRED');
+  });
+
+  it('does not reset the wrong-code limit when a new code is requested', async () => {
     const email = uniqueEmail();
     await requestCode(email).expect(200);
-    const old = codeFor(email)!;
+    const wrong = (c: string) => (c === '000000' ? '111111' : '000000');
+    const first = codeFor(email)!;
+    for (let i = 0; i < 4; i++) await verify(email, wrong(first));
     await OtpChallenge.collection.updateMany({ email }, { $set: { createdAt: new Date(Date.now() - 60_000) } });
     await requestCode(email).expect(200);
-    const fresh = codeFor(email)!;
-    if (old !== fresh) expect((await verify(email, old)).body.error.code).toBe('OTP_INVALID');
-    await OtpChallenge.updateMany({ email }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
-    expect((await verify(email, fresh)).body.error.code).toBe('OTP_EXPIRED');
+    // The earlier code already used 4 of 5 tries: one more wrong guess locks both.
+    expect((await verify(email, wrong(codeFor(email)!) === wrong(first) ? '222222' : wrong(first))).body.error.code).toBe('OTP_LOCKED');
   });
 
   it('refuses suspended accounts, admin sign-up and mobile numbers, and reports OTP as available', async () => {

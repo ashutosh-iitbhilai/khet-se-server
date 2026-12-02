@@ -37,13 +37,13 @@ The mobile number at sign-up is optional; it is used only for delivery calls and
 
 | Rule | Value |
 |---|---|
-| Code expiry | 5 minutes (`OTP_TTL_MINUTES`) |
+| Code expiry | 10 minutes (`OTP_TTL_MINUTES`) |
 | Resend | after 30 seconds |
 | Codes per address | 5 per hour |
 | Wrong tries per code | 5, then a new code is needed |
 | Per IP | 10 code requests and 30 verifications per 15 minutes |
 | Storage | only an HMAC of the code; rows deleted after 24 hours |
-| New code | replaces any open code for the address |
+| New code | earlier unexpired codes keep working (the newest 3), because emails can arrive late; using one closes the others. Wrong tries are shared, so asking again adds no guesses |
 | Account roles | customer or farmer (admin accounts are never self-registered) |
 
 - Requesting a code says nothing about whether the address has an account.

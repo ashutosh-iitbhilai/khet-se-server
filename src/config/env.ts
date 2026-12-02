@@ -57,7 +57,7 @@ const envSchema = z.object({
         v.split(',').map((p) => p.split(':').map((x) => x.trim())).filter((p) => p.length === 2 && p[0] && p[1]),
       ) as Record<string, string>,
     ),
-  OTP_TTL_MINUTES: z.coerce.number().int().min(2).max(15).default(5),
+  OTP_TTL_MINUTES: z.coerce.number().int().min(2).max(15).default(10),
   PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().min(5).max(240).default(30),
 
   // "Continue with Google" (OAuth 2.0 web client). Leave empty to hide the button.

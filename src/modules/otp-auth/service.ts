@@ -30,6 +30,8 @@ import { OtpChallenge, type OtpPurpose } from './model';
 export const OTP = {
   digits: 6,
   maxAttempts: 5,
+  /** Unexpired codes that still work (emails can arrive late, after asking again). */
+  validCodes: 3,
   resendAfterSeconds: 30,
   maxPerHour: 5,
   signupMinutes: 15,
@@ -74,8 +76,9 @@ export async function requestOtp(rawEmail: string, ip?: string, purpose: OtpPurp
   }
 
   const code = crypto.randomInt(0, 10 ** OTP.digits).toString().padStart(OTP.digits, '0');
-  // Only the newest code of this kind works (a login code doesn't cancel a pending reset code).
-  await OtpChallenge.updateMany({ email, consumedAt: null, ...purposeFilter(purpose) }, { $set: { consumedAt: new Date() } });
+  // Earlier codes stay valid until they expire: emails can arrive late, and someone who asked
+  // again must still be able to use the code that reaches them first. Only the newest
+  // OTP.validCodes count (see consumeCode).
   const challenge = await OtpChallenge.create({ email, purpose, codeHash: hmac(`${email}:${code}`), expiresAt: new Date(now + env.OTP_TTL_MINUTES * 60_000), ip: ip?.slice(0, 64) });
   // Reset codes go only to addresses with an active account. The row is still written, so limits
   // and the answer are the same either way and nobody can tell which addresses are registered.
@@ -98,29 +101,38 @@ export async function requestOtp(rawEmail: string, ip?: string, purpose: OtpPurp
   };
 }
 
-/** Checks a code and uses it up. Wrong codes count towards the limit. */
+/**
+ * Checks a code against the newest few unexpired codes of this kind and uses it up (closing the
+ * others too). Wrong tries are counted on the newest code, so asking again never adds guesses.
+ */
 async function consumeCode(rawEmail: string, code: string, purpose: OtpPurpose) {
   const email = rawEmail.trim().toLowerCase();
   const now = new Date();
-  const open = await OtpChallenge.findOne({ email, ...purposeFilter(purpose), consumedAt: null, expiresAt: { $gt: now } }).sort({ createdAt: -1 });
-  if (!open) throw new ApiError(400, 'OTP_EXPIRED', 'This code has expired. Ask for a new one.');
+  const scope = { email, ...purposeFilter(purpose), consumedAt: null };
+  const open = await OtpChallenge.find({ ...scope, expiresAt: { $gt: now } }).sort({ createdAt: -1 }).limit(OTP.validCodes);
+  if (!open.length) throw new ApiError(400, 'OTP_EXPIRED', 'This code has expired. Ask for a new one.');
+  const newest = open[0]!;
+  const tries = Math.max(...open.map((o) => o.attempts));
+  if (tries >= OTP.maxAttempts) throw new ApiError(429, 'OTP_LOCKED', 'Too many wrong codes. Ask for a new one.');
 
   // Count the try first (atomic), so parallel guesses cannot exceed the limit.
-  const counted = await OtpChallenge.findOneAndUpdate({ _id: open._id, consumedAt: null, attempts: { $lt: OTP.maxAttempts } }, { $inc: { attempts: 1 } }, { new: true });
+  const counted = await OtpChallenge.findOneAndUpdate({ _id: newest._id, consumedAt: null, attempts: { $lt: OTP.maxAttempts } }, { $inc: { attempts: 1 } }, { new: true });
   if (!counted) throw new ApiError(429, 'OTP_LOCKED', 'Too many wrong codes. Ask for a new one.');
 
-  const expected = Buffer.from(counted.codeHash, 'hex');
   const given = Buffer.from(hmac(`${email}:${code}`), 'hex');
-  if (!crypto.timingSafeEqual(expected, given)) {
-    const left = OTP.maxAttempts - counted.attempts;
+  const match = open.find((o) => crypto.timingSafeEqual(Buffer.from(o.codeHash, 'hex'), given));
+  if (!match) {
+    const left = OTP.maxAttempts - Math.max(counted.attempts, tries + 1);
     if (left <= 0) {
-      await OtpChallenge.updateOne({ _id: counted._id }, { $set: { consumedAt: new Date() } });
+      await OtpChallenge.updateMany({ _id: { $in: open.map((o) => o._id) } }, { $set: { consumedAt: new Date() } });
       throw new ApiError(429, 'OTP_LOCKED', 'Too many wrong codes. Ask for a new one.');
     }
     throw new ApiError(400, 'OTP_INVALID', `Wrong code. ${left} ${left === 1 ? 'try' : 'tries'} left.`, [{ field: 'code', message: 'Wrong code' }]);
   }
-  const used = await OtpChallenge.findOneAndUpdate({ _id: counted._id, consumedAt: null }, { $set: { consumedAt: new Date() } }, { new: true });
+  const used = await OtpChallenge.findOneAndUpdate({ _id: match._id, consumedAt: null }, { $set: { consumedAt: new Date() } }, { new: true });
   if (!used) throw new ApiError(400, 'OTP_EXPIRED', 'This code was already used. Ask for a new one.');
+  // One code signs you in once: the other open codes stop working.
+  await OtpChallenge.updateMany({ ...scope, _id: { $ne: used._id } }, { $set: { consumedAt: new Date() } });
   return used;
 }
 
