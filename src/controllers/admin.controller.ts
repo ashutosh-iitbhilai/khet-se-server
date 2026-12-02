@@ -21,7 +21,7 @@ export async function setStatus(req: Request, res: Response) {
   res.json({ success: true, data: await admin.setStatus(me(req), req.params.id, req.body.status, req.body.reason) });
 }
 export async function verificationQueue(req: Request, res: Response) {
-  const { kind, page, limit } = req.query as unknown as Paged & { kind: 'profile' | 'organic' | 'all' };
+  const { kind, page, limit } = req.query as unknown as Paged & { kind: admin.QueueKind };
   const r = await admin.verificationQueue(kind, page, limit);
   res.json({ success: true, data: r.items, meta: r.meta });
 }

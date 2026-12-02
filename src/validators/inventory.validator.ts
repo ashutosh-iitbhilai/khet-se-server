@@ -25,9 +25,11 @@ const inventoryBody = z.object({
 export const createInventorySchema = z.object({ body: inventoryBody });
 
 // Product and farm are fixed once listed — create a new listing instead.
+// `quantityWas`: the stock the farmer saw. A new stock number is refused (409 STOCK_CHANGED) if
+// orders or harvests changed it since, so a stale screen can't overwrite real stock.
 export const updateInventorySchema = z.object({
   params: idParams,
-  body: inventoryBody.omit({ product: true, farm: true }).partial(),
+  body: inventoryBody.omit({ product: true, farm: true }).partial().extend({ quantityWas: quantity.optional() }),
 });
 
 export const adjustStockSchema = z.object({
@@ -35,6 +37,8 @@ export const adjustStockSchema = z.object({
   body: z.object({
     mode: z.enum(['set', 'add']),
     quantity: z.coerce.number().min(-100000).max(100000),
+    // For "set": the stock the farmer saw. Refused (409 STOCK_CHANGED) if it changed since.
+    expected: quantity.optional(),
   }),
 });
 

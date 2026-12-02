@@ -31,13 +31,21 @@ export async function recordCod(order: OrderDocument) {
   await Payment.create({ order: order._id, customer: order.customer, provider: 'cod', amount: order.grandTotal });
 }
 
-/** Keeps the COD payment record in step with the order (called after status changes). */
+/** Cash still owed for an order: farm parts that were rejected or cancelled are not collected. */
+export const codAmountDue = (order: Pick<OrderDocument, 'grandTotal' | 'groups'>) =>
+  Math.round(Math.max(0, order.grandTotal - order.groups.filter((g) => g.status === 'rejected' || g.status === 'cancelled').reduce((s, g) => s + g.total, 0)) * 100) / 100;
+
+/** Keeps the COD payment record in step with the order (called after status changes): its amount
+ *  follows cancelled farm parts, so "cash collected" counts only what was really collected. */
 export async function syncCodRecord(order: OrderDocument) {
   if (order.paymentMethod !== 'cod') return;
+  const amount = codAmountDue(order);
   if (order.paymentStatus === 'paid') {
-    await Payment.updateOne({ order: order._id, provider: 'cod', status: 'created' }, { $set: { status: 'paid', paidAt: new Date() } });
+    await Payment.updateOne({ order: order._id, provider: 'cod', status: 'created' }, { $set: { status: 'paid', paidAt: new Date(), amount } });
   } else if (order.paymentStatus === 'cancelled') {
     await Payment.updateOne({ order: order._id, provider: 'cod', status: 'created' }, { $set: { status: 'cancelled' } });
+  } else {
+    await Payment.updateOne({ order: order._id, provider: 'cod', status: 'created' }, { $set: { amount } });
   }
 }
 

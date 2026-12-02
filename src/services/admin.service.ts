@@ -2,7 +2,7 @@
  * Admin console: platform overview, people (customers, farmers, delivery partners), farmer
  * verification, orders and transactions. Every change is written to the audit trail.
  */
-import { legacyDecision } from '../modules/farmer-onboarding';
+import { legacyDecision, reviewDetails, type AppliedDecision, type ProfileDecision, type ReviewDecision } from '../modules/farmer-onboarding';
 import { Types, type FilterQuery } from 'mongoose';
 import { AdminAction, type AdminActionType } from '../models/AdminAction';
 import { Address } from '../models/Address';
@@ -39,14 +39,15 @@ export const refundOutstanding = (o: Pick<IOrder, 'refundDue' | 'refundsSettled'
 
 export async function overview() {
   const now = Date.now();
-  const today = new Date(now - (now % DAY) - 330 * 60_000); // ~start of the Indian day
+  const IST = 330 * 60_000;
+  const today = new Date(Math.floor((now + IST) / DAY) * DAY - IST); // midnight in India
   const week = new Date(now - 7 * DAY);
   const month = new Date(now - 30 * DAY);
 
   const [roles, suspended, profilePending, organicPending, ordersToday, ordersWeek, groupStatus, gmv, cod, refunds, jobs, recent] = await Promise.all([
     User.aggregate<{ _id: UserRole; n: number }>([{ $group: { _id: '$role', n: { $sum: 1 } } }]),
     User.countDocuments({ status: 'suspended' }),
-    Farmer.countDocuments({ profileStatus: 'pending' }),
+    countWaitingProfiles(),
     Farmer.countDocuments({ 'organicCertification.status': 'pending' }),
     Order.countDocuments({ createdAt: { $gte: today } }),
     Order.countDocuments({ createdAt: { $gte: week } }),
@@ -241,55 +242,87 @@ export async function setStatus(adminId: string, userId: string, status: 'active
 
 // ─── Farmer verification ────────────────────────────────────────────────────
 
-export async function verificationQueue(kind: 'profile' | 'organic' | 'all', page: number, limit: number) {
-  // "Profile" also covers new farms (or moved farms) of already-verified farmers awaiting review:
-  // verifying the profile again approves them.
+/** Waiting for an admin: applications sent for review, and farms of verified farmers sent for review.
+ *  (Applications waiting on the farmer's answer are not counted.) */
+async function waitingProfileFilter(): Promise<FilterQuery<unknown>> {
   const farmsWaiting = await Farm.distinct('farmer', { 'workflow.state': { $in: ['PENDING', 'UNDER_REVIEW'] } });
-  const profilePending: FilterQuery<unknown> = { $or: [{ profileStatus: 'pending' }, { _id: { $in: farmsWaiting }, profileStatus: 'verified' }] };
-  const filter: FilterQuery<unknown> =
-    kind === 'profile' ? profilePending : kind === 'organic' ? { 'organicCertification.status': 'pending' } : { $or: [profilePending, { 'organicCertification.status': 'pending' }] };
+  return { $or: [{ onboardingState: { $in: ['SUBMITTED', 'UNDER_REVIEW'] } }, { _id: { $in: farmsWaiting }, onboardingState: { $in: ['APPROVED', 'ACTIVE'] } }] };
+}
+async function countWaitingProfiles() {
+  return Farmer.countDocuments(await waitingProfileFilter());
+}
+
+export type QueueKind = 'all' | 'profile' | 'organic' | 'closed';
+
+export async function verificationQueue(kind: QueueKind, page: number, limit: number) {
+  const profileWaiting = await waitingProfileFilter();
+  const organicWaiting = { 'organicCertification.status': 'pending' };
+  // Rejected and suspended farmers, so they can be reopened or reinstated.
+  const closed = { onboardingState: { $in: ['REJECTED', 'SUSPENDED'] } };
+  const filter: FilterQuery<unknown> = { profile: profileWaiting, organic: organicWaiting, closed, all: { $or: [profileWaiting, organicWaiting] } }[kind];
   const [rows, total] = await Promise.all([
     Farmer.find(filter).sort({ updatedAt: 1 }).skip(skipFor(page, limit)).limit(limit).populate<{ user: { _id: Types.ObjectId; name: string; phone?: string; email?: string; createdAt: Date } }>('user', 'name phone email createdAt').lean(),
     Farmer.countDocuments(filter),
   ]);
-  const farms = await Farm.find({ farmer: { $in: rows.map((r) => r._id) } }, 'farmer name address deliveryRadiusKm workflow.state').lean();
-  const listings = await Inventory.aggregate<{ _id: Types.ObjectId; n: number }>([{ $match: { farmer: { $in: rows.map((r) => r._id) }, isActive: true } }, { $group: { _id: '$farmer', n: { $sum: 1 } } }]);
+  const ids = rows.map((r) => r._id);
+  const [farms, listings, details] = await Promise.all([
+    Farm.find({ farmer: { $in: ids } }, 'farmer name address deliveryRadiusKm images location workflow.state workflow.reason').lean(),
+    Inventory.aggregate<{ _id: Types.ObjectId; n: number }>([{ $match: { farmer: { $in: ids }, isActive: true } }, { $group: { _id: '$farmer', n: { $sum: 1 } } }]),
+    reviewDetails(ids),
+  ]);
   return {
-    items: rows.map((f) => ({
-      id: String(f._id),
-      user: { id: String(f.user._id), name: f.user.name, phone: f.user.phone, email: f.user.email, joined: f.user.createdAt },
-      bio: f.bio, experienceYears: f.experienceYears, practices: f.practices,
-      profileStatus: f.profileStatus, profileReviewNote: f.profileReviewNote,
-      organicCertification: f.organicCertification,
-      farms: farms.filter((x) => String(x.farmer) === String(f._id)).map((x) => ({ name: x.name, village: x.address?.village, district: x.address?.district, deliveryRadiusKm: x.deliveryRadiusKm, state: x.workflow?.state })),
-      activeListings: listings.find((l) => String(l._id) === String(f._id))?.n ?? 0,
-      waitingSince: f.updatedAt,
-    })),
+    items: rows.map((f) => {
+      const d = details.get(String(f._id));
+      const p = d?.personal ?? {};
+      return {
+        id: String(f._id),
+        user: { id: String(f.user._id), name: f.user.name, phone: f.user.phone, email: f.user.email, joined: f.user.createdAt },
+        bio: f.bio, experienceYears: f.experienceYears, practices: f.practices,
+        onboardingState: f.onboardingState,
+        profileStatus: f.profileStatus, profileReviewNote: f.profileReviewNote,
+        organicCertification: f.organicCertification,
+        application: d ? { reference: d.reference, submittedAt: d.submittedAt, address: p.address, district: p.district, pincode: p.pincode, idType: p.idType, idLast4: p.idLast4, identityDocument: d.identityDocument[0] } : undefined,
+        farms: farms
+          .filter((x) => String(x.farmer) === String(f._id))
+          .map((x) => ({
+            id: String(x._id), name: x.name, village: x.address?.village, district: x.address?.district, deliveryRadiusKm: x.deliveryRadiusKm,
+            images: x.images ?? [], location: x.location ? { lng: x.location.coordinates[0], lat: x.location.coordinates[1] } : undefined,
+            state: x.workflow?.state, reason: x.workflow?.reason,
+          })),
+        activeListings: listings.find((l) => String(l._id) === String(f._id))?.n ?? 0,
+        waitingSince: d?.submittedAt ?? f.updatedAt,
+      };
+    }),
     meta: pageMeta(page, limit, total),
   };
 }
 
+/** Audit name for each workflow action a decision ran ("reopen" is only the first step of a verify). */
+const AUDIT_FOR: Record<AppliedDecision['what'], Record<string, AdminActionType | undefined>> = {
+  profile: { approve: 'farmer.profile.verified', reinstate: 'farmer.profile.reinstated', request_info: 'farmer.profile.info_requested', reject: 'farmer.profile.rejected', suspend: 'farmer.profile.suspended' },
+  farm: { approve: 'farm.verified', request_info: 'farm.info_requested', reject: 'farm.rejected' },
+  organic: { approve: 'farmer.organic.verified', reject: 'farmer.organic.rejected', revoke: 'farmer.organic.revoked' },
+};
+
 export async function decideVerification(
   adminId: string,
   farmerId: string,
-  input: { profile?: 'verified' | 'rejected'; organic?: 'verified' | 'rejected'; note?: string },
+  input: { profile?: ProfileDecision; farm?: { id: string; decision: ReviewDecision }; organic?: 'verified' | 'rejected'; note?: string },
 ) {
   const farmer = await Farmer.findById(farmerId).populate<{ user: { name: string } }>('user', 'name');
   if (!farmer) throw ApiError.notFound('Farmer not found');
-  if (!input.profile && !input.organic) throw ApiError.badRequest('Choose a decision for the profile or the organic certificate');
-  if ((input.profile === 'rejected' || input.organic === 'rejected') && !input.note?.trim()) {
-    throw ApiError.badRequest('Tell the farmer why it was rejected', [{ field: 'note', message: 'Required when rejecting' }]);
+  if (!input.profile && !input.organic && !input.farm) throw ApiError.badRequest('Choose a decision');
+  const needsNote = ['rejected', 'info', 'suspended'].includes(input.profile ?? '') || ['rejected', 'info'].includes(input.farm?.decision ?? '') || input.organic === 'rejected';
+  if (needsNote && !input.note?.trim()) {
+    throw ApiError.badRequest('Tell the farmer why (they see this note)', [{ field: 'note', message: 'Required for this decision' }]);
   }
-  // The decision runs through the onboarding / farm / certificate workflows (history, concurrency,
-  // activation); this endpoint keeps the existing admin screen working unchanged.
   const result = await legacyDecision(adminId, farmerId, input);
   const label = `${farmer.user?.name ?? 'Farmer'} (farmer)`;
-  if (input.profile) await audit(adminId, `farmer.profile.${input.profile}`, { type: 'farmer', id: farmer._id, label }, input.note);
-  if (input.organic) {
-    await audit(adminId, `farmer.organic.${input.organic}`, { type: 'farmer', id: farmer._id, label }, input.note, {
-      certificateNumber: farmer.organicCertification.certificateNumber,
-      issuer: farmer.organicCertification.issuer,
-    });
+  for (const a of result.applied) {
+    const action = AUDIT_FOR[a.what][a.action];
+    if (!action) continue;
+    const details = a.what === 'farm' ? { farm: a.label } : a.what === 'organic' ? { certificateNumber: farmer.organicCertification.certificateNumber, issuer: farmer.organicCertification.issuer } : undefined;
+    await audit(adminId, action, { type: 'farmer', id: farmer._id, label }, input.note, details);
   }
   return result;
 }
@@ -359,7 +392,7 @@ export async function orderDetail(id: string) {
     refundsSettled: order.refundsSettled ?? [],
     customer: customer && { id: String(customer._id), name: customer.name, phone: customer.phone, email: customer.email, status: customer.status },
     payments: payments.map((p) => ({ id: String(p._id), provider: p.provider, amount: p.amount, status: p.status, providerPaymentId: p.providerPaymentId, paidAt: p.paidAt, createdAt: p.createdAt })),
-    deliveries: deliveries.map((d) => ({ group: String(d.group), mode: d.mode, status: d.status, partner: d.partner?.user?.name, partnerPhone: d.partner?.user?.phone, payout: d.payout, codAmount: d.codAmount, deliveredAt: d.deliveredAt })),
+    deliveries: deliveries.map((d) => ({ group: String(d.group), mode: d.mode, status: d.status, partner: d.partner?.user?.name, partnerPhone: d.partner?.user?.phone, codAmount: d.codAmount, deliveredAt: d.deliveredAt })),
     actions: actions.map((a) => ({ id: String(a._id), action: a.action, note: a.note, by: a.admin?.name, at: a.createdAt, details: a.details })),
   };
 }

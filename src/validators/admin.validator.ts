@@ -27,13 +27,18 @@ export const setStatusSchema = z.object({
   body: z.object({ status: z.enum(['active', 'suspended']), reason: note.min(3, 'Give a reason (it is kept in the audit trail)') }),
 });
 
-export const verificationQueueSchema = z.object({ query: z.object({ kind: z.enum(['profile', 'organic', 'all']).default('all'), ...pagination }) });
+export const verificationQueueSchema = z.object({ query: z.object({ kind: z.enum(['profile', 'organic', 'closed', 'all']).default('all'), ...pagination }) });
 
 export const decideVerificationSchema = z.object({
   params: idParams,
   body: z
-    .object({ profile: z.enum(['verified', 'rejected']).optional(), organic: z.enum(['verified', 'rejected']).optional(), note: note.optional() })
-    .refine((b) => b.profile || b.organic, 'Choose a decision'),
+    .object({
+      profile: z.enum(['verified', 'info', 'rejected', 'suspended']).optional(),
+      farm: z.object({ id: objectId, decision: z.enum(['verified', 'info', 'rejected']) }).optional(),
+      organic: z.enum(['verified', 'rejected']).optional(),
+      note: note.optional(),
+    })
+    .refine((b) => b.profile || b.organic || b.farm, 'Choose a decision'),
 });
 
 export const listOrdersSchema = z.object({

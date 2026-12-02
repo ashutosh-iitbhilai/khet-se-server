@@ -132,7 +132,8 @@ describe('farmer registration', () => {
     expect(await visible()).toContain(item);
 
     // Suspension: the case is closed, so decide through a reopened one via the compatibility endpoint.
-    await http().post(`/api/admin/farmers/${f.farmerId}/verification`).set(A()).send({ profile: 'rejected', note: 'Repeated complaints' }).expect(200);
+    await http().post(`/api/admin/farmers/${f.farmerId}/verification`).set(A()).send({ profile: 'rejected', note: 'Repeated complaints' }).expect(409); // a live farmer is suspended, not rejected
+    await http().post(`/api/admin/farmers/${f.farmerId}/verification`).set(A()).send({ profile: 'suspended', note: 'Repeated complaints' }).expect(200);
     expect((await myApp(f.token)).application.state).toBe('SUSPENDED');
     expect(await visible()).not.toContain(item);
     await http().post(`/api/admin/farmers/${f.farmerId}/verification`).set(A()).send({ profile: 'verified', note: 'Resolved' }).expect(200);

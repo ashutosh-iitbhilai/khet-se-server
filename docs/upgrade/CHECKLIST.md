@@ -53,6 +53,18 @@ Baseline: server `5582243`, client `ead15a4`, 138/138 backend tests.
 - [x] Delivery account merged into Admin: admins do deliveries as a team (docs/upgrade/ADMIN_DELIVERIES.md); old delivery accounts migrated to customers
 - [ ] Per-user notification preferences (mute SMS): later
 
+## Audit fixes (state, stock, verification)
+- [x] Stock "set" and the edit form send the stock the farmer saw; refused with 409 STOCK_CHANGED if orders or harvests changed it (no more overselling from a stale screen). The Stock page follows the server while the farmer isn't typing
+- [x] A lot that expires or is rejected takes its stock off sale (oldest-first assumption, once per lot); expiry job checks the oldest lots first
+- [x] The on-sale flag (`isActive`) is written in the same atomic update as the listing state (`setFor` in the workflow engine)
+- [x] A paused farm's listings don't go on sale when a lot is approved; they stay off until the farmer publishes
+- [x] Verification: separate decisions (verify, ask for info, reject application, suspend farmer, per-farm verify/ask/reject); a live farmer is never "rejected"; "Rejected and suspended" tab to reopen or reinstate; queue and overview count from the real state; ID document, application details, farm photos and map on the card; certificate and ID open through a fresh signed link; audit entries only for what changed, with farm decisions recorded
+- [x] COD payment amount follows cancelled farm parts
+- [x] Photos: each uploaded photo is kept even if another fails; saving waits for uploads; extra photos reported; product page shows the catalogue photo only when the farmer has none; farm page falls back to farmer photos
+- [x] A login code no longer cancels a pending reset code; admin "today" starts at midnight IST; stale payout and delivery-role leftovers removed
+- [x] Tests: 11 new (`test/audit-fixes.test.ts`); 192/192 server, 23/23 client
+- [ ] Remaining: admin screens for listings/batches review and the full case queue (Phase 4); photos per harvest lot and re-check on photo change (Phase 3); one audit trail; outbox screen; legacy `DELETE /inventory` through archive
+
 ## Phase 3: Geo-quality engine
 - [ ] `core/geo` (distance, polygon, accuracy, risk) · `core/evidence` (private storage, sha256, versions)
 - [ ] `qualityTemplates` (versioned) · `qualityInspections` · decision pipeline

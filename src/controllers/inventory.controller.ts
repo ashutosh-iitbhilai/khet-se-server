@@ -20,7 +20,7 @@ export async function update(req: Request, res: Response) {
 }
 
 export async function adjustStock(req: Request, res: Response) {
-  const item = await inventoryService.adjustStock(req.auth!.userId, req.params.id, req.body.mode, req.body.quantity);
+  const item = await inventoryService.adjustStock(req.auth!.userId, req.params.id, req.body.mode, req.body.quantity, req.body.expected);
   res.json({ success: true, data: { item } });
 }
 

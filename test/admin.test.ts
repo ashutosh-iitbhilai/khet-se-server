@@ -99,7 +99,10 @@ describe('admin console', () => {
     const organic = await http().get(`/api/inventory?lng=${RAIPUR.lng}&lat=${RAIPUR.lat}&organic=true&limit=50`);
     expect(organic.body.data.map((l: { id: string }) => l.id)).toContain(item);
     expect((await Farmer.findById(f.farmerId))!.organicCertification.reviewedAt).toBeTruthy();
-    expect(await AdminAction.countDocuments({ targetId: f.farmerId })).toBe(3);
+    // Rejected, verified, the farm verified with it, organic verified: one entry each.
+    expect((await AdminAction.find({ targetId: f.farmerId }).sort({ createdAt: 1 }).lean()).map((a) => a.action)).toEqual([
+      'farmer.profile.rejected', 'farmer.profile.verified', 'farm.verified', 'farmer.organic.verified',
+    ]);
   });
 
   it('lists and searches orders, shows the full picture, and cancels part of an order with stock released', async () => {

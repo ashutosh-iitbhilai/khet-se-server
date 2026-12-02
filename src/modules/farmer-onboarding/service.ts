@@ -483,48 +483,81 @@ export async function resubmitFarm(userId: string, farmId: string) {
 
 // ─── Admin compatibility (existing verification page) ────────────────────────
 
-type LegacyDecision = { profile?: 'verified' | 'rejected'; organic?: 'verified' | 'rejected'; note?: string };
+export type ProfileDecision = 'verified' | 'info' | 'rejected' | 'suspended';
+export type ReviewDecision = 'verified' | 'info' | 'rejected';
+type LegacyDecision = { profile?: ProfileDecision; farm?: { id: string; decision: ReviewDecision }; organic?: 'verified' | 'rejected'; note?: string };
+/** What a decision actually changed, for the audit trail. */
+export type AppliedDecision = { what: 'profile' | 'farm' | 'organic'; action: string; label?: string };
 
 /**
- * Maps the existing admin buttons onto the workflows, so the admin panel is unchanged:
- *   verify profile  → approve the application (reopening / reinstating first if needed) and approve
- *                     the farms awaiting review; the farmer goes live once a farm is verified;
- *   reject profile  → reject a pending application, or suspend an approved / active farmer;
- *   verify organic  → approve the certificate (reopening a rejected or revoked one);
- *   reject organic  → reject a pending certificate, or revoke a verified one.
+ * The admin verification screen's decisions, run through the onboarding, farm and certificate
+ * workflows (history, concurrency, activation). Each decision does one clear thing:
+ *   profile verified  → approve the application (reopening a rejected one or reinstating a
+ *                       suspended farmer first) and approve farms waiting for review;
+ *   profile info      → ask the farmer for more information (application waiting for review);
+ *   profile rejected  → reject an application waiting for review (never a live farmer);
+ *   profile suspended → take a verified farmer off the marketplace;
+ *   farm …            → verify, ask about or reject one farm, leaving the farmer as they are;
+ *   organic …         → verify (reopening a rejected or revoked certificate) or reject / revoke.
+ * A decision that would change nothing is refused, so the audit trail only records real changes.
  */
-export async function legacyDecision(adminId: string, farmerId: string, input: LegacyDecision) {
+export async function legacyDecision(adminId: string, farmerId: string, input: LegacyDecision): Promise<{ id: string; profileStatus: string; organicStatus: string; onboardingState: string; applied: AppliedDecision[] }> {
   const actor = { id: adminId, role: 'admin' };
   const farmer = await Farmer.findById(farmerId);
   if (!farmer) throw ApiError.notFound('Farmer not found');
   const note = input.note?.trim() || undefined;
+  const applied: AppliedDecision[] = [];
 
   await withTransaction(async (session) => {
+    applied.length = 0; // a retried transaction starts again
     if (input.profile) {
       const app = await ensureApplicationForFarmer(farmer, session);
       const subject = { type: 'onboardingApplication', id: app._id };
       const state = app.workflow.state as OnboardingState;
-      const act = (action: string, reason = note) => verification.decideSubject(subject, farmer.user, { action, reason }, actor, session);
+      const act = async (action: string, reason = note) => {
+        await verification.decideSubject(subject, farmer.user, { action, reason }, actor, session);
+        applied.push({ what: 'profile', action });
+      };
+      const waiting = ['SUBMITTED', 'UNDER_REVIEW', 'ACTION_REQUIRED'].includes(state);
+      if (state === 'DRAFT' || state === 'WITHDRAWN') throw ApiError.conflict('This farmer has not submitted an application yet');
       if (input.profile === 'verified') {
-        if (state === 'DRAFT' || state === 'WITHDRAWN') throw ApiError.conflict('This farmer has not submitted an application yet');
         if (state === 'REJECTED') {
           await act('reopen', note ?? 'Reopened by admin');
           await act('approve');
         } else if (state === 'SUSPENDED') await act('reinstate', note ?? 'Reinstated by admin');
-        else if (state !== 'APPROVED' && state !== 'ACTIVE') await act('approve');
-        const farms = await Farm.find({ farmer: farmer._id, 'workflow.state': { $in: ['PENDING', 'UNDER_REVIEW', 'ACTION_REQUIRED'] } }).session(session ?? null);
-        for (const f of farms) await verification.decideSubject({ type: 'farm', id: f._id }, farmer.user, { action: 'approve', reason: note }, actor, session);
+        else if (waiting) await act('approve');
+        // Farms the farmer sent for review (not those waiting on the farmer's answer).
+        const farms = await Farm.find({ farmer: farmer._id, 'workflow.state': { $in: ['PENDING', 'UNDER_REVIEW'] } }).session(session ?? null);
+        for (const f of farms) {
+          await verification.decideSubject({ type: 'farm', id: f._id }, farmer.user, { action: 'approve', reason: note }, actor, session);
+          applied.push({ what: 'farm', action: 'approve', label: f.name });
+        }
+      } else if (input.profile === 'info') {
+        if (!['SUBMITTED', 'UNDER_REVIEW'].includes(state)) throw ApiError.conflict('You can ask for more information only while the application is waiting for review');
+        await act('request_info');
+      } else if (input.profile === 'rejected') {
+        if (!waiting) throw ApiError.conflict(['APPROVED', 'ACTIVE'].includes(state) ? 'This farmer is already verified. Use “Suspend farmer” to take them off the marketplace.' : 'This application is not waiting for review');
+        await act('reject');
       } else {
-        if (['APPROVED', 'ACTIVE'].includes(state)) await act('suspend');
-        else if (['SUBMITTED', 'UNDER_REVIEW', 'ACTION_REQUIRED'].includes(state)) await act('reject');
-        else if (state === 'DRAFT' || state === 'WITHDRAWN') throw ApiError.conflict('This farmer has not submitted an application yet');
+        if (!['APPROVED', 'ACTIVE'].includes(state)) throw ApiError.conflict('Only a verified farmer can be suspended');
+        await act('suspend');
       }
+    }
+    if (input.farm) {
+      const farm = await Farm.findOne({ _id: input.farm.id, farmer: farmer._id }).session(session ?? null);
+      if (!farm) throw ApiError.notFound('Farm not found');
+      const action = { verified: 'approve', info: 'request_info', rejected: 'reject' }[input.farm.decision];
+      await verification.decideSubject({ type: 'farm', id: farm._id }, farmer.user, { action, reason: note }, actor, session);
+      applied.push({ what: 'farm', action, label: farm.name });
     }
     if (input.organic) {
       const cert = await Certificate.findOne({ farmer: farmer._id }).session(session ?? null);
       if (!cert || cert.workflow.state === 'NOT_SUBMITTED') throw ApiError.conflict('This farmer has not submitted an organic certificate');
       const subject = { type: 'certificate', id: cert._id };
-      const act = (action: string, reason = note) => verification.decideSubject(subject, farmer.user, { action, reason }, actor, session);
+      const act = async (action: string, reason = note) => {
+        await verification.decideSubject(subject, farmer.user, { action, reason }, actor, session);
+        applied.push({ what: 'organic', action });
+      };
       const s = cert.workflow.state;
       if (input.organic === 'verified') {
         if (s === 'REJECTED' || s === 'REVOKED') {
@@ -537,11 +570,28 @@ export async function legacyDecision(adminId: string, farmerId: string, input: L
         else if (['SUBMITTED', 'UNDER_REVIEW', 'ACTION_REQUIRED'].includes(s)) await act('reject');
       }
     }
+    if (!applied.length) throw new ApiError(409, 'NOTHING_TO_CHANGE', 'Nothing to change: it is already in that state.');
     await tryActivate(farmer._id, session);
   });
   void invalidateRecommendations();
   const fresh = await Farmer.findById(farmerId).lean();
-  return { id: String(farmerId), profileStatus: fresh!.profileStatus, organicStatus: fresh!.organicCertification.status, onboardingState: fresh!.onboardingState };
+  return { id: String(farmerId), profileStatus: fresh!.profileStatus, organicStatus: fresh!.organicCertification.status, onboardingState: fresh!.onboardingState, applied };
+}
+
+/** What a reviewer needs to see for each farmer: application answers, ID document, farm photos. */
+export async function reviewDetails(farmerIds: Types.ObjectId[]) {
+  const apps = await onboarding.OnboardingApplication.find({ program: PROGRAM, 'subject.type': 'farmer', 'subject.id': { $in: farmerIds } }).lean();
+  const out = new Map<string, { reference?: string; submittedAt?: Date; personal: Answers; identityDocument: Awaited<ReturnType<typeof documentSummary>> }>();
+  for (const app of apps) {
+    const personal = ((app.steps as Record<string, { values?: Answers }> | undefined)?.personal?.values ?? {}) as Answers;
+    out.set(String(app.subject.id), {
+      reference: app.reference,
+      submittedAt: app.submittedAt,
+      personal,
+      identityDocument: personal.idDocument ? await documentSummary([String(personal.idDocument)]) : [],
+    });
+  }
+  return out;
 }
 
 // ─── Jobs ────────────────────────────────────────────────────────────────────

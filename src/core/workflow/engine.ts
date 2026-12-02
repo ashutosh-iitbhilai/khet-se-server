@@ -55,6 +55,8 @@ export interface TransitionRequest<S extends string, A extends string, D> {
   guard?: (doc: D) => void | Promise<void>;
   /** Extra fields to $set together with the state (same atomic update). */
   set?: Record<string, unknown>;
+  /** Extra fields that depend on the target state (e.g. a mirror flag), in the same atomic update. */
+  setFor?: (to: S) => Record<string, unknown>;
   meta?: Record<string, unknown>;
   session?: ClientSession;
 }
@@ -95,6 +97,7 @@ export async function transition<S extends string, A extends string, D extends {
     {
       $set: {
         ...req.set,
+        ...req.setFor?.(t.to),
         'workflow.state': t.to,
         'workflow.version': version + 1,
         'workflow.updatedAt': now,

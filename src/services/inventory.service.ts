@@ -161,7 +161,12 @@ export async function update(userId: string, id: string, input: InventoryUpdate)
   if (input.organicClaim) await assertOrganicAllowed(item.farmer as Types.ObjectId, true);
 
   // Harvest dates, the organic claim and on/off belong to batches and the listing workflow.
-  const { harvestDate, processedDate, expiryDate, organicClaim, isActive, ...offer } = input;
+  const { harvestDate, processedDate, expiryDate, organicClaim, isActive, quantityWas, quantityAvailable, ...offer } = input;
+  // Stock is written atomically and only if unchanged since the farmer loaded it.
+  if (quantityAvailable !== undefined && quantityAvailable !== item.quantityAvailable) {
+    if (quantityWas !== undefined && quantityWas !== item.quantityAvailable) throw stockChanged(item.quantityAvailable);
+    await setStockIfUnchanged(item.farmer as Types.ObjectId, id, quantityAvailable, item.quantityAvailable);
+  }
   item.set(offer);
   await item.save();
   await afterLegacyUpdate(userId, id, { harvestDate, processedDate, expiryDate, organicClaim, isActive });
@@ -169,21 +174,36 @@ export async function update(userId: string, id: string, input: InventoryUpdate)
   return getMine(userId, id);
 }
 
+/** The stock changed (orders, harvests) after the farmer loaded it: refuse instead of overwriting. */
+function stockChanged(current: number) {
+  return new ApiError(409, 'STOCK_CHANGED', `Stock changed to ${current} while you were editing (orders or a new harvest). Check the number and save again.`, [
+    { field: 'quantityAvailable', message: `Now ${current}` },
+  ]);
+}
+
+/** Sets stock to a number, but only if it is still what the farmer saw (when given). */
+async function setStockIfUnchanged(farmerId: Types.ObjectId, id: string, quantity: number, expected?: number) {
+  const res = await Inventory.findOneAndUpdate(
+    { _id: id, farmer: farmerId, ...(expected !== undefined ? { quantityAvailable: expected } : {}) },
+    { $set: { quantityAvailable: quantity } },
+    { new: true },
+  );
+  if (res) return;
+  const current = await Inventory.findOne({ _id: id, farmer: farmerId }, 'quantityAvailable').lean();
+  if (!current) throw ApiError.notFound('Listing not found');
+  throw stockChanged(current.quantityAvailable);
+}
+
 /**
  * Atomic stock change. `add` may be negative (e.g. -5 after selling offline);
  * the conditional filter guarantees stock never drops below zero even under concurrency.
  */
-export async function adjustStock(userId: string, id: string, mode: 'set' | 'add', quantity: number) {
+export async function adjustStock(userId: string, id: string, mode: 'set' | 'add', quantity: number, expected?: number) {
   const farmer = await requireFarmer(userId);
 
   if (mode === 'set') {
     if (quantity < 0) throw ApiError.badRequest('Quantity cannot be negative');
-    const res = await Inventory.findOneAndUpdate(
-      { _id: id, farmer: farmer._id },
-      { $set: { quantityAvailable: quantity } },
-      { new: true },
-    );
-    if (!res) throw ApiError.notFound('Listing not found');
+    await setStockIfUnchanged(farmer._id as Types.ObjectId, id, quantity, expected);
   } else {
     const res = await Inventory.findOneAndUpdate(
       { _id: id, farmer: farmer._id, ...(quantity < 0 ? { quantityAvailable: { $gte: -quantity } } : {}) },

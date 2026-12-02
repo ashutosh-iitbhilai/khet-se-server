@@ -7,9 +7,16 @@ import { jsonTransform } from './common';
  */
 export const ADMIN_ACTIONS = [
   'farmer.profile.verified',
+  'farmer.profile.reinstated',
+  'farmer.profile.info_requested',
   'farmer.profile.rejected',
+  'farmer.profile.suspended',
+  'farm.verified',
+  'farm.info_requested',
+  'farm.rejected',
   'farmer.organic.verified',
   'farmer.organic.rejected',
+  'farmer.organic.revoked',
   'user.created',
   'user.suspended',
   'user.reactivated',

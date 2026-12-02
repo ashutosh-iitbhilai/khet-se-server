@@ -74,8 +74,8 @@ export async function requestOtp(rawEmail: string, ip?: string, purpose: OtpPurp
   }
 
   const code = crypto.randomInt(0, 10 ** OTP.digits).toString().padStart(OTP.digits, '0');
-  // Only the newest code works.
-  await OtpChallenge.updateMany({ email, consumedAt: null }, { $set: { consumedAt: new Date() } });
+  // Only the newest code of this kind works (a login code doesn't cancel a pending reset code).
+  await OtpChallenge.updateMany({ email, consumedAt: null, ...purposeFilter(purpose) }, { $set: { consumedAt: new Date() } });
   const challenge = await OtpChallenge.create({ email, purpose, codeHash: hmac(`${email}:${code}`), expiresAt: new Date(now + env.OTP_TTL_MINUTES * 60_000), ip: ip?.slice(0, 64) });
   // Reset codes go only to addresses with an active account. The row is still written, so limits
   // and the answer are the same either way and nobody can tell which addresses are registered.

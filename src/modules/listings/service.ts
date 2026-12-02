@@ -103,9 +103,9 @@ async function listingTransition(id: Types.ObjectId, action: string, actor: Acto
     reason: opts.reason,
     session: opts.session,
     set: opts.set,
+    // The on-sale mirror is written in the same atomic update as the state, so they never disagree.
+    setFor: (to) => ({ isActive: to === 'PUBLISHED' }),
   });
-  // Keep the index mirror in the same transaction.
-  await Inventory.updateOne({ _id: id }, { $set: { isActive: res.to === 'PUBLISHED' } }, { session: opts.session });
   return res;
 }
 
@@ -128,6 +128,18 @@ export async function reconcileListing(listingId: Types.ObjectId | string, sessi
     .filter((b) => b.workflow.state === 'APPROVED' && (batchSellableUntil(b, shelf)?.getTime() ?? 0) > now.getTime())
     .sort((a, b) => new Date(b.harvestDate ?? b.processedDate ?? 0).getTime() - new Date(a.harvestDate ?? a.processedDate ?? 0).getTime());
   const best = sellable[0];
+
+  // A lot that expired or was rejected after its stock was counted must stop being sold. Sales
+  // aren't tied to lots, so assume the oldest produce sold first: stock can't exceed what the
+  // lots still on sale brought in. Done once per lot, so later manual stock changes stand.
+  const counted = (b: (typeof batches)[number]) => b.stockAdded || !b.addToStock;
+  const gone = batches.filter((b) => ['EXPIRED', 'REJECTED'].includes(b.workflow.state) && counted(b) && !b.stockRemoved);
+  if (gone.length) {
+    const cap = sellable.filter(counted).reduce((sum, b) => sum + b.quantity, 0);
+    await ProductBatch.updateMany({ _id: { $in: gone.map((b) => b._id) } }, { $set: { stockRemoved: true } }, { session });
+    await Inventory.updateOne({ _id: listing._id }, { $min: { quantityAvailable: cap } }, { session });
+  }
+
   const pending = batches.some((b) => ['NOT_INSPECTED', 'SUBMITTED', 'UNDER_REVIEW', 'REINSPECTION_REQUIRED'].includes(b.workflow.state));
 
   if (best) {
@@ -145,7 +157,10 @@ export async function reconcileListing(listingId: Types.ObjectId | string, sessi
       state = 'APPROVED';
     }
     if (state === 'APPROVED' && listing.autoPublish) {
-      await listingTransition(listing._id, 'publish', SYSTEM, { session });
+      // A paused farm keeps its listings off sale until the farmer publishes them again.
+      const farm = await Farm.findById(listing.farm, 'isActive').session(session ?? null).lean();
+      if (farm?.isActive) await listingTransition(listing._id, 'publish', SYSTEM, { session });
+      else await Inventory.updateOne({ _id: listing._id }, { $set: { autoPublish: false } }, { session });
     }
     return;
   }
@@ -503,6 +518,8 @@ export async function afterLegacyUpdate(userId: string, listingId: string, input
 
 /** A paused farm pauses its listings (they stay paused when the farm reopens). */
 export async function pauseFarmListings(farmId: Types.ObjectId) {
+  // Listings still in a check would otherwise go on sale when their batch is approved.
+  await Inventory.updateMany({ farm: farmId, 'workflow.state': { $nin: ['PUBLISHED', 'APPROVED'] } }, { $set: { autoPublish: false } });
   const rows = await Inventory.find({ farm: farmId, 'workflow.state': { $in: ['PUBLISHED', 'APPROVED'] } }, '_id').lean();
   for (const r of rows) {
     await withTransaction(async (session) => {
@@ -541,6 +558,8 @@ verification.registerSubject({
 /** Expires batches past their date and updates their listings (hourly). */
 export async function expireBatches(now = new Date()) {
   const open = await ProductBatch.find({ 'workflow.state': { $in: ['NOT_INSPECTED', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REINSPECTION_REQUIRED'] } }, 'product productType harvestDate expiryDate listing')
+    // Oldest first, so the lots most likely past their date are always checked.
+    .sort({ harvestDate: 1, expiryDate: 1 })
     .limit(5000)
     .lean();
   const shelf = new Map<string, number>();

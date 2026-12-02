@@ -22,6 +22,8 @@ export interface IProductBatch {
   /** Add `quantity` to the listing's stock when the batch is first approved. */
   addToStock: boolean;
   stockAdded: boolean;
+  /** Its stock was taken off the listing after it expired or was rejected (done once). */
+  stockRemoved?: boolean;
   storage?: string;
   notes?: string;
   organicClaim: boolean;
@@ -46,6 +48,7 @@ const batchSchema = new Schema<IProductBatch>(
     quantity: { type: Number, required: true, min: 0, max: 100000 },
     addToStock: { type: Boolean, default: true },
     stockAdded: { type: Boolean, default: false },
+    stockRemoved: { type: Boolean, default: false },
     storage: { type: String, trim: true, maxlength: 200 },
     notes: { type: String, trim: true, maxlength: 600 },
     organicClaim: { type: Boolean, default: false },
