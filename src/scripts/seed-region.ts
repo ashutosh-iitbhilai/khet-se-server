@@ -111,6 +111,10 @@ const CUSTOMERS = [
   { key: 'c-durg-padmanabhpur', name: 'Vikas Tiwari', phone: '9200000104', line1: 'Padmanabhpur', city: 'Durg', pincode: '491001', lat: 21.2060, lng: 81.2950 },
   { key: 'c-smriti', name: 'Ritu Saxena', phone: '9200000105', line1: 'Smriti Nagar', city: 'Bhilai', pincode: '490020', lat: 21.2210, lng: 81.3280 },
   { key: 'c-kumhari', name: 'Sanjay Gupta', phone: '9200000106', line1: 'Station Road', city: 'Kumhari', pincode: '490042', lat: 21.2660, lng: 81.5090 },
+  { key: 'c-bhilai-sec10', name: 'Kavya Nair', phone: '9200000107', line1: 'Street 5, Sector 10', city: 'Bhilai', pincode: '490006', lat: 21.1960, lng: 81.3700 },
+  { key: 'c-durg-sindhiya', name: 'Rahul Jain', phone: '9200000108', line1: 'Sindhiya Nagar', city: 'Durg', pincode: '491001', lat: 21.1850, lng: 81.2700 },
+  { key: 'c-risali', name: 'Priya Deshmukh', phone: '9200000109', line1: 'Maitri Kunj, Risali', city: 'Bhilai', pincode: '490006', lat: 21.1800, lng: 81.3580 },
+  { key: 'c-raipur-shankar', name: 'Amit Choudhary', phone: '9200000110', line1: 'Shankar Nagar', city: 'Raipur', pincode: '492007', lat: 21.2450, lng: 81.6600 },
 ];
 
 const emailOf = (key: string) => `${key}@${DOMAIN}`;
@@ -153,7 +157,7 @@ async function seed(demoPassword?: string) {
 
   for (const d of FARMS) {
     if (await User.exists({ email: emailOf(d.key) })) continue;
-    await auth.register({ name: d.farmer, email: emailOf(d.key), phone: d.phone, password, role: 'farmer' } as never, {});
+    await auth.register({ name: d.farmer, email: emailOf(d.key), phone: d.phone, password, role: 'farmer' } as never, {}, { skipEmailCode: true });
     const user = (await User.findOne({ email: emailOf(d.key) }, '_id'))!;
     const userId = String(user._id);
     const farm = await farms.create(userId, {
@@ -191,7 +195,7 @@ async function seed(demoPassword?: string) {
   let madeCustomers = 0;
   for (const c of CUSTOMERS) {
     if (await User.exists({ email: emailOf(c.key) })) continue;
-    await auth.register({ name: c.name, email: emailOf(c.key), phone: c.phone, password, role: 'customer' } as never, {});
+    await auth.register({ name: c.name, email: emailOf(c.key), phone: c.phone, password, role: 'customer' } as never, {}, { skipEmailCode: true });
     const user = (await User.findOne({ email: emailOf(c.key) }, '_id'))!;
     await Address.create({ user: user._id, name: c.name, phone: c.phone, line1: c.line1, city: c.city, pincode: c.pincode, location: toPoint(c.lng, c.lat), isDefault: true });
     madeCustomers++;

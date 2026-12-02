@@ -10,7 +10,11 @@ const BCRYPT_ROUNDS = 12;
 
 export type AuthResult = IssuedTokens;
 
-export async function register(input: RegisterInput, meta: SessionMeta = {}): Promise<AuthResult> {
+/**
+ * `skipEmailCode` is for server-side scripts only (demo data, whose addresses can't receive
+ * email); the HTTP route never passes it.
+ */
+export async function register(input: RegisterInput, meta: SessionMeta = {}, opts: { skipEmailCode?: boolean } = {}): Promise<AuthResult> {
   if (await User.exists({ phone: input.phone })) {
     throw new ApiError(409, 'PHONE_TAKEN', 'An account with this mobile number already exists. Log in instead.', [
       { field: 'phone', message: 'Already registered' },
@@ -27,7 +31,8 @@ export async function register(input: RegisterInput, meta: SessionMeta = {}): Pr
 
   // The email must be proven before the account exists (the code is checked last, so a taken
   // email or number never uses it up).
-  if (otpAvailable()) {
+  const checkCode = otpAvailable() && !opts.skipEmailCode;
+  if (checkCode) {
     if (!input.code) {
       throw new ApiError(400, 'CODE_REQUIRED', 'Confirm your email with the code we send to it.', [{ field: 'code', message: 'Enter the 6-digit code from the email' }]);
     }
@@ -41,7 +46,7 @@ export async function register(input: RegisterInput, meta: SessionMeta = {}): Pr
     phone: input.phone,
     passwordHash,
     role: input.role,
-    emailVerifiedAt: otpAvailable() ? new Date() : undefined,
+    emailVerifiedAt: checkCode ? new Date() : undefined,
   });
 
   // Farmers get an (empty) profile immediately so the dashboard can guide onboarding.
