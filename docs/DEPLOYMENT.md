@@ -155,3 +155,21 @@ This starts MongoDB 7 as a single-node replica set (initialised by its health ch
   - Admin console (farmer verification is currently done in the database).
   - Written reviews.
 - **No browser end-to-end tests** (e.g. Playwright). The UI flows were checked manually during development.
+
+
+## HTTPS without a domain (current server)
+
+Browsers only allow location (delivery partners' live location) on https. The server has no
+domain and no root, so `deploy/https-proxy.js` serves https on port **3443** with a self-signed
+certificate (`~/khet-se/certs`, made with openssl, valid 825 days, SAN = the server IP):
+
+- `https://10.10.3.147:3443/api/*` → API on 127.0.0.1:5000; everything else → web on 127.0.0.1:3000.
+- pm2 app `khetse-https` (in `ecosystem.config.js`).
+- Client `.env.production`: `NEXT_PUBLIC_API_URL=/api`, `API_PROXY_TARGET=http://127.0.0.1:5000`,
+  `API_INTERNAL_URL=http://127.0.0.1:5000/api`, `NEXT_PUBLIC_HTTPS_ORIGIN=https://10.10.3.147:3443`
+  (the old http address on :3000 then redirects to https).
+- Server `.env`: `CLIENT_ORIGINS` includes the https origin, `WEB_URL` is the https address, `COOKIE_SECURE=true`.
+
+Each phone/computer sees a certificate warning the first time (Advanced → Proceed). With a real
+domain, replace the certificate (or put the site behind a proper TLS terminator) and update the
+addresses above.
