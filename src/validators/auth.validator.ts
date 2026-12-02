@@ -17,6 +17,8 @@ export const registerSchema = z.object({
     phone: mobile,
     email,
     password,
+    // The code emailed by POST /auth/otp/register/request (required wherever email can be sent).
+    code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code from the email').optional(),
     // Admins are never self-registered (and admins do the deliveries).
     role: z.enum(['customer', 'farmer']).default('customer'),
   }),

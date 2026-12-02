@@ -164,6 +164,32 @@ describe('fulfilment', () => {
     expect((await http().post(`/api/orders/${id}/cancel`).set(auth(c.token)).send({})).status).toBe(409);
   });
 
+  it('a customer cancels one farm’s part with a reason while it waits, but not once accepted', async () => {
+    const c = await createCustomer();
+    const before = { tomato: await stock(tomato), spinach: await stock(spinach) };
+    const order = (await placeOrder(c.token, c.addressId, [{ listing: tomato, quantity: 1 }, { listing: spinach, quantity: 1 }])).body.data.order;
+    const gA = order.groups.find((g: { farmName: string }) => g.farmName === order.groups[0].farmName);
+    const gB = order.groups.find((g: { _id: string }) => g._id !== gA._id);
+    const farmOf = (g: { farm: string }) => (String(g.farm) === farmA.farmId ? farmA : farmB);
+    // The farmer of one part accepts; the other part is still waiting.
+    await http().put(`/api/orders/${order.id}/status`).set(auth(farmOf(gA).token)).send({ groupId: gA._id, status: 'accepted' }).expect(200);
+
+    const late = await http().post(`/api/orders/${order.id}/cancel`).set(auth(c.token)).send({ groupId: gA._id });
+    expect(late.status).toBe(409);
+    expect(late.body.error).toMatchObject({ code: 'ALREADY_ACCEPTED', message: expect.stringMatching(/already accepted/) });
+
+    const ok = await http().post(`/api/orders/${order.id}/cancel`).set(auth(c.token)).send({ groupId: gB._id, reason: 'Ordered by mistake' }).expect(200);
+    const after = ok.body.data.order;
+    expect(after.groups.find((g: { _id: string }) => g._id === gB._id)).toMatchObject({ status: 'cancelled', cancelReason: 'Ordered by mistake' });
+    expect(after.status).toBe('in_progress'); // the accepted part goes on
+    const cancelledListing = String(gB.farm) === farmA.farmId ? tomato : spinach;
+    expect(await stock(cancelledListing)).toEqual(cancelledListing === tomato ? before.tomato : before.spinach);
+
+    // The farmer of the cancelled part is told why.
+    const inbox = (await http().get('/api/notifications').set(auth(farmOf(gB).token))).body.data as { title: string; body: string }[];
+    expect(inbox.some((n) => n.title.includes(order.orderNumber) && /customer cancelled: Ordered by mistake/.test(n.body))).toBe(true);
+  });
+
   it("hides other people's orders", async () => {
     const owner = await createCustomer();
     const other = await createCustomer();

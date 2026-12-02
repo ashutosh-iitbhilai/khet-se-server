@@ -46,6 +46,11 @@ otpRoutes.post('/signup', verifyLimiter, validate(signupSchema), asyncHandler(as
   sendAuth(res, 201, await otp.signupWithOtp(req.body, sessionMeta(req)));
 }));
 
+// Registering with a password: a code to confirm the email, sent before the account exists.
+otpRoutes.post('/register/request', sendLimiter, validate(requestSchema), asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await otp.requestOtp(req.body.email, req.ip, 'signup') });
+}));
+
 // Forgot password by email code.
 otpRoutes.post('/reset/request', sendLimiter, validate(requestSchema), asyncHandler(async (req, res) => {
   res.json({ success: true, data: await otp.requestOtp(req.body.email, req.ip, 'reset') });

@@ -1,11 +1,12 @@
 import { Schema, model, type Types } from 'mongoose';
 
 /**
- * One code sent to one email address, to log in or to reset the password. The code itself is never stored: only an HMAC of it.
+ * One code sent to one email address, to log in, to reset the password or to confirm the address
+ * when registering with a password. The code itself is never stored: only an HMAC of it.
  * A new request replaces any open code for the address. Rows disappear after a day (they are
  * kept that long only to count sends per hour).
  */
-export type OtpPurpose = 'login' | 'reset';
+export type OtpPurpose = 'login' | 'reset' | 'signup';
 
 export interface IOtpChallenge {
   email: string;
@@ -28,7 +29,7 @@ export interface IOtpChallenge {
 const otpSchema = new Schema<IOtpChallenge>(
   {
     email: { type: String, required: true, lowercase: true, trim: true },
-    purpose: { type: String, enum: ['login', 'reset'], default: 'login' },
+    purpose: { type: String, enum: ['login', 'reset', 'signup'], default: 'login' },
     codeHash: { type: String, required: true },
     expiresAt: { type: Date, required: true },
     attempts: { type: Number, default: 0 },

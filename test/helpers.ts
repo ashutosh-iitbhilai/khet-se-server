@@ -35,12 +35,42 @@ let phoneSeq = 0;
 /** A unique, valid Indian mobile number for this test run. */
 export const uniquePhone = () => `9${String(process.pid % 100_000).padStart(5, '0')}${String(phoneSeq++).padStart(4, '0')}`;
 
+/**
+ * Asks for the registration code for an address and reads it from the test outbox. Undefined
+ * when no code was sent (e.g. the address is taken or invalid).
+ */
+export async function signupCode(email: unknown): Promise<string | undefined> {
+  if (typeof email !== 'string' || !email.includes('@')) return undefined;
+  const to = email.trim().toLowerCase();
+  const res = await http().post('/api/auth/otp/register/request').send({ email: to });
+  if (res.status !== 200) return undefined;
+  const { testOutbox } = await import('../src/services/email.service');
+  const at = testOutbox.findLastIndex((e) => e.to === to && e.subject === 'Confirm your email for Khet Se');
+  if (at < 0) return undefined;
+  // Taken out again, so tests that count the emails a flow sends see only their own.
+  const [mail] = testOutbox.splice(at, 1);
+  return mail!.text.match(/\b\d{6}\b/)?.[0];
+}
+
+/** POST /api/auth/register with the emailed code filled in; `.expect(status)` works as with supertest. */
+export function registerWithCode(body: Record<string, unknown>) {
+  const p = (async () => {
+    const code = body.code ?? (await signupCode(body.email));
+    return http().post('/api/auth/register').send({ ...body, ...(code ? { code } : {}) });
+  })();
+  return Object.assign(p, {
+    expect: (status: number) =>
+      p.then((r) => {
+        if (r.status !== status) throw new Error(`expected ${status}, got ${r.status} ${JSON.stringify(r.body)}`);
+        return r;
+      }),
+  });
+}
+
 export async function registerUser(role: 'customer' | 'farmer', overrides: Record<string, unknown> = {}) {
   const email = `${role}-${uniq()}@test.khetse`;
   const phone = (overrides.phone as string) || uniquePhone();
-  const res = await http()
-    .post('/api/auth/register')
-    .send({ name: role === 'farmer' ? 'Test Farmer' : 'Test Customer', email, password: 'pass1234', role, ...overrides, phone });
+  const res = await registerWithCode({ name: role === 'farmer' ? 'Test Farmer' : 'Test Customer', email, password: 'pass1234', role, ...overrides, phone });
   if (res.status !== 201) throw new Error(`register failed: ${res.status} ${JSON.stringify(res.body)}`);
   return { token: res.body.data.token as string, user: res.body.data.user, email, phone };
 }

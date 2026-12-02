@@ -3,6 +3,7 @@ import { User, type UserDocument } from '../models/User';
 import { ApiError } from '../utils/ApiError';
 import { ensureFarmerForUser } from './farmer.service';
 import { startSession, type IssuedTokens, type SessionMeta } from './session.service';
+import { consumeSignupCode, otpAvailable } from '../modules/otp-auth/service';
 import type { LoginInput, RegisterInput } from '../validators/auth.validator';
 
 const BCRYPT_ROUNDS = 12;
@@ -24,6 +25,15 @@ export async function register(input: RegisterInput, meta: SessionMeta = {}): Pr
     throw new ApiError(409, 'EMAIL_TAKEN', msg, [{ field: 'email', message: 'Already registered' }]);
   }
 
+  // The email must be proven before the account exists (the code is checked last, so a taken
+  // email or number never uses it up).
+  if (otpAvailable()) {
+    if (!input.code) {
+      throw new ApiError(400, 'CODE_REQUIRED', 'Confirm your email with the code we send to it.', [{ field: 'code', message: 'Enter the 6-digit code from the email' }]);
+    }
+    await consumeSignupCode(input.email, input.code);
+  }
+
   const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
   const user = await User.create({
     name: input.name,
@@ -31,6 +41,7 @@ export async function register(input: RegisterInput, meta: SessionMeta = {}): Pr
     phone: input.phone,
     passwordHash,
     role: input.role,
+    emailVerifiedAt: otpAvailable() ? new Date() : undefined,
   });
 
   // Farmers get an (empty) profile immediately so the dashboard can guide onboarding.

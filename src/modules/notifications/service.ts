@@ -160,18 +160,24 @@ export async function outboxHealth() {
 export const emailDeliverable = () => env.EMAIL_PROVIDER !== 'log';
 
 /** Sends a login or reset code by email right away. The code is never written to the database or the outbox. */
-export async function sendOtp(to: string, code: string, minutes: number, purpose: 'login' | 'reset' = 'login') {
-  const what = purpose === 'reset' ? 'code to reset your Khet Se password' : 'Khet Se login code';
-  const line = `${code} is your ${what}. It expires in ${minutes} minutes. Do not share it with anyone.`;
+const OTP_TEXT = {
+  login: { what: 'Khet Se login code', kind: 'login-code', subject: 'Your Khet Se login code', heading: 'Your login code', use: 'log in' },
+  reset: { what: 'code to reset your Khet Se password', kind: 'reset-code', subject: 'Your Khet Se password reset code', heading: 'Reset your password', use: 'choose a new password' },
+  signup: { what: 'code to confirm your email for Khet Se', kind: 'signup-code', subject: 'Confirm your email for Khet Se', heading: 'Confirm your email', use: 'finish creating your account' },
+} as const;
+
+export async function sendOtp(to: string, code: string, minutes: number, purpose: keyof typeof OTP_TEXT = 'login') {
+  const t = OTP_TEXT[purpose];
+  const line = `${code} is your ${t.what}. It expires in ${minutes} minutes. Do not share it with anyone.`;
   await sendEmail({
     to,
-    kind: purpose === 'reset' ? 'reset-code' : 'login-code',
+    kind: t.kind,
     // No digits in the subject: Gmail often filters code-like subjects from shared senders.
-    subject: purpose === 'reset' ? 'Your Khet Se password reset code' : 'Your Khet Se login code',
+    subject: t.subject,
     text: `${line}\n\nIf you didn't ask for this code, ignore this email.`,
     html: layout({
-      heading: purpose === 'reset' ? 'Reset your password' : 'Your login code',
-      paragraphs: [`Use this code to ${purpose === 'reset' ? 'choose a new password' : 'log in'}. It expires in ${minutes} minutes.`],
+      heading: t.heading,
+      paragraphs: [`Use this code to ${t.use}. It expires in ${minutes} minutes.`],
       code,
       footer: "Do not share this code with anyone. If you didn't ask for it, ignore this email.",
     }),

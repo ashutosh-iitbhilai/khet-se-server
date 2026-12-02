@@ -12,6 +12,11 @@
  *                                        (the answer is the same either way)
  *   resetWithOtp(email, code, password) → new password, every old session ended, signed in
  *
+ * Registering with a password confirms the email first, with purpose "signup":
+ *
+ *   requestOtp(email, ip, 'signup')    → code by email, refused when the address already has an account
+ *   auth.service.register(…, code)     → consumeSignupCode, then the account is created
+ *
  * Wrong codes: 5 tries per code, then a new code is needed. Answers never reveal whether a
  * address has an account until the code is proven.
  */
@@ -61,12 +66,17 @@ const purposeFilter = (purpose: OtpPurpose) => (purpose === 'login' ? { purpose:
 export async function requestOtp(rawEmail: string, ip?: string, purpose: OtpPurpose = 'login') {
   const email = rawEmail.trim().toLowerCase();
   if (!otpAvailable()) {
-    throw new ApiError(503, 'OTP_UNAVAILABLE', purpose === 'reset' ? 'Reset by code is not available right now. Please try again later.' : 'Login with a code is not available right now. Please use your password.');
+    throw new ApiError(503, 'OTP_UNAVAILABLE', purpose === 'signup' ? 'Email confirmation is not available right now. Please try again later.' : purpose === 'reset' ? 'Reset by code is not available right now. Please try again later.' : 'Login with a code is not available right now. Please use your password.');
+  }
+  if (purpose === 'signup' && (await User.exists({ email }))) {
+    throw new ApiError(409, 'EMAIL_TAKEN', 'An account with this email already exists. Log in instead.', [{ field: 'email', message: 'Already registered' }]);
   }
   const now = Date.now();
 
-  const recent = await OtpChallenge.find({ email, createdAt: { $gte: new Date(now - 3600_000) } }, 'createdAt').sort({ createdAt: -1 }).lean();
-  const last = recent[0];
+  const recent = await OtpChallenge.find({ email, createdAt: { $gte: new Date(now - 3600_000) } }, 'createdAt purpose').sort({ createdAt: -1 }).lean();
+  // The resend wait is per kind of code: just after confirming the email at sign-up, a login or
+  // reset code can still be asked for straight away. The hourly limit counts every kind.
+  const last = recent.find((r) => (r.purpose ?? 'login') === purpose);
   if (last && now - last.createdAt.getTime() < OTP.resendAfterSeconds * 1000) {
     const wait = Math.ceil((OTP.resendAfterSeconds * 1000 - (now - last.createdAt.getTime())) / 1000);
     throw new ApiError(429, 'OTP_TOO_SOON', `Please wait ${wait} seconds before asking for a new code.`, { retryAfter: wait });
@@ -136,6 +146,11 @@ async function consumeCode(rawEmail: string, code: string, purpose: OtpPurpose) 
   return used;
 }
 
+/** Registration with a password: proves the address before the account is created. */
+export async function consumeSignupCode(email: string, code: string) {
+  await consumeCode(email, code, 'signup');
+}
+
 export async function verifyOtp(email: string, code: string, meta: SessionMeta = {}) {
   const used = await consumeCode(email, code, 'login');
   const user = await User.findOne({ email: used.email });
@@ -192,7 +207,7 @@ export async function signupWithOtp(input: { signupToken: string; name: string; 
     await OtpChallenge.updateOne({ _id: ch._id }, { $set: { signupUsedAt: null } }); // let them fix the number
     throw new ApiError(409, 'PHONE_TAKEN', 'An account with this mobile number already exists.', [{ field: 'phone', message: 'Already registered' }]);
   }
-  const user = await User.create({ name: input.name, email: ch.email, phone: input.phone, role: input.role, lastLoginAt: new Date() });
+  const user = await User.create({ name: input.name, email: ch.email, phone: input.phone, role: input.role, emailVerifiedAt: new Date(), lastLoginAt: new Date() });
   if (user.role === 'farmer') await ensureFarmerForUser(user._id);
   await OtpChallenge.updateOne({ _id: ch._id }, { $set: { user: user._id } });
   return startSession(user, meta);

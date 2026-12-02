@@ -135,7 +135,7 @@ async function findOrCreateUser(profile: GoogleProfile, role: GoogleRole): Promi
   const raw = profile.name?.trim() || profile.email.split('@')[0]!.replace(/[._-]+/g, ' ').trim();
   const name = raw.length >= 2 ? raw.slice(0, 80) : 'Khet Se user';
   try {
-    const user = await User.create({ name, email: profile.email, googleId: profile.sub, role });
+    const user = await User.create({ name, email: profile.email, googleId: profile.sub, role, emailVerifiedAt: new Date() });
     if (role === 'farmer') await ensureFarmerForUser(user._id);
     return { user, created: true };
   } catch (err) {

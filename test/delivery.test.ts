@@ -11,7 +11,7 @@ import { Session } from '../src/models/Session';
 import { User } from '../src/models/User';
 import { Notification } from '../src/modules/notifications';
 import { migrateDeliveryAccounts } from '../src/scripts/migrate-delivery-accounts';
-import { addListing, auth, createAdmin, createCustomer, createFarm, eastKm, http, northKm, placeOrder, RAIPUR, registerUser, useDatabase } from './helpers';
+import { addListing, auth, createAdmin, createCustomer, createFarm, eastKm, http, northKm, placeOrder, RAIPUR, registerUser, useDatabase, registerWithCode } from './helpers';
 
 useDatabase();
 
@@ -44,7 +44,7 @@ describe('Khet Se deliveries (admins deliver)', () => {
   const jobOf = async (orderId: string) => (await Delivery.findOne({ order: orderId }))!;
 
   it('has no delivery account type: sign-up refuses it and only admins reach delivery pages', async () => {
-    const res = await http().post('/api/auth/register').send({ name: 'Rider', phone: '9811100001', password: 'pass1234', role: 'delivery' });
+    const res = await registerWithCode({ name: 'Rider', phone: '9811100001', password: 'pass1234', role: 'delivery' });
     expect(res.status).toBe(400);
     const c = await registerUser('customer');
     expect((await board(c.token)).status).toBe(403);

@@ -20,6 +20,8 @@ export interface IUser {
   passwordHash?: string;
   /** Google account id ("sub") once the user signs in with Google. */
   googleId?: string;
+  /** When the email was proven (a code sent to it, or Google). Absent for accounts made by an admin or before this existed. */
+  emailVerifiedAt?: Date;
   role: UserRole;
   status: UserStatus;
   lastLoginAt?: Date;
@@ -45,6 +47,7 @@ const userSchema = new Schema<IUser, UserModel, IUserMethods>(
       trim: true,
       match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
     },
+    emailVerifiedAt: Date,
     // Indian mobile numbers, stored as 10 digits
     phone: { type: String, trim: true, match: /^[6-9]\d{9}$/ },
     passwordHash: { type: String, select: false },

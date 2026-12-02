@@ -5,7 +5,7 @@
  */
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { app, auth, createAdmin, createCustomer, createFarm, http, placeOrder, productId, addListing, RAIPUR, registerUser, submitApplication, uniquePhone, useDatabase, PRODUCE_PHOTO } from './helpers';
+import { app, auth, createAdmin, createCustomer, createFarm, http, placeOrder, productId, addListing, RAIPUR, registerUser, submitApplication, uniquePhone, useDatabase, PRODUCE_PHOTO, registerWithCode, signupCode } from './helpers';
 import { User } from '../src/models/User';
 import { Farmer } from '../src/models/Farmer';
 import { Order } from '../src/models/Order';
@@ -13,7 +13,7 @@ import { testOutbox } from '../src/services/email.service';
 
 useDatabase();
 
-const register = (b: Record<string, unknown>) => http().post('/api/auth/register').send({ name: 'Ramesh Sahu', password: 'pass1234', role: 'farmer', ...b });
+const register = (b: Record<string, unknown>) => registerWithCode({ name: 'Ramesh Sahu', password: 'pass1234', role: 'farmer', ...b });
 const farmBody = (name: string, at = RAIPUR) => ({ name, city: 'Raipur', address: { line1: 'Near panchayat', village: 'Testgaon', state: 'Chhattisgarh', pincode: '492001' }, location: at, deliveryRadiusKm: 10 });
 
 describe('one email and one mobile number per account', () => {
@@ -43,9 +43,12 @@ describe('one email and one mobile number per account', () => {
 
   it('gives a clear answer when two sign-ups with the same details race', async () => {
     const phone = uniquePhone();
-    const results = await Promise.all([register({ email: 'race@test.khetse', phone: uniquePhone() }), register({ email: 'race@test.khetse', phone: uniquePhone() })]);
-    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
-    expect(results.find((r) => r.status === 409)!.body.error).toMatchObject({ code: 'EMAIL_TAKEN', details: [{ field: 'email' }] });
+    // One emailed code creates one account: the other attempt is refused, whichever check it hits.
+    const code = await signupCode('race@test.khetse');
+    const results = await Promise.all([register({ email: 'race@test.khetse', phone: uniquePhone(), code }), register({ email: 'race@test.khetse', phone: uniquePhone(), code })]);
+    expect(results.map((r) => r.status).filter((s) => s === 201)).toHaveLength(1);
+    expect(['EMAIL_TAKEN', 'OTP_EXPIRED']).toContain(results.find((r) => r.status !== 201)!.body.error.code);
+    expect(await User.countDocuments({ email: 'race@test.khetse' })).toBe(1);
     const byPhone = await Promise.all([register({ email: 'race-a@test.khetse', phone }), register({ email: 'race-b@test.khetse', phone })]);
     expect(byPhone.find((r) => r.status === 409)!.body.error.code).toBe('PHONE_TAKEN');
     expect(await User.countDocuments({ phone })).toBe(1);

@@ -5,7 +5,7 @@
  */
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { app, auth, createAdmin, eastKm, FARM_PHOTO, http, northKm, productId, RAIPUR, useDatabase, PRODUCE_PHOTO } from './helpers';
+import { app, auth, createAdmin, eastKm, FARM_PHOTO, http, northKm, productId, RAIPUR, useDatabase, PRODUCE_PHOTO, registerWithCode } from './helpers';
 import { testOutbox } from '../src/services/email.service';
 
 useDatabase();
@@ -26,7 +26,7 @@ const story: {
 
 describe('journey: farmer gets ready to sell', () => {
   it('signs up, completes the onboarding application, is reviewed, and goes live', async () => {
-    const reg = ok(await http().post('/api/auth/register').send({ name: 'Meena Patel', email: 'meena@journey.test', phone: '9812300001', password: 'kheti2026', role: 'farmer' }), 201);
+    const reg = ok(await registerWithCode({ name: 'Meena Patel', email: 'meena@journey.test', phone: '9812300001', password: 'kheti2026', role: 'farmer' }), 201);
     const token = reg.body.data.token as string;
     expect(reg.body.data.user.role).toBe('farmer');
 
@@ -124,7 +124,7 @@ describe('journey: customer finds produce, orders and receives it', () => {
 
     // Checkout needs an account and an address.
     expect((await http().post('/api/orders').send({})).status).toBe(401);
-    const reg = ok(await http().post('/api/auth/register').send({ name: 'Anita Rao', phone: '+91 98123 00004', email: 'anita@journey.test', password: 'sabzi2026', role: 'customer' }), 201);
+    const reg = ok(await registerWithCode({ name: 'Anita Rao', phone: '+91 98123 00004', email: 'anita@journey.test', password: 'sabzi2026', role: 'customer' }), 201);
     const token = reg.body.data.token as string;
     const address = ok(
       await http().post('/api/addresses').set(auth(token)).send({ name: 'Anita Rao', phone: '9812300002', line1: 'Flat 4B, Green Residency', landmark: 'Near Shankar Nagar chowk', city: 'Raipur', pincode: '492007', location: HOME }),
@@ -191,7 +191,7 @@ describe('journey: farmer handles the order and books a delivery partner', () =>
 describe('journey: Khet Se (an admin) delivers it', () => {
   it('sees the request, takes it, picks up and hands over with the code', async () => {
     // Admins do the deliveries; there is no delivery account type any more.
-    expect((await http().post('/api/auth/register').send({ name: 'Ravi Kumar', phone: '9812300003', password: 'cycle2026', role: 'delivery' })).status).toBe(400);
+    expect((await registerWithCode({ name: 'Ravi Kumar', phone: '9812300003', password: 'cycle2026', role: 'delivery' })).status).toBe(400);
     const bcrypt = (await import('bcryptjs')).default;
     const { User } = await import('../src/models/User');
     await User.create({ name: 'Ravi Kumar', phone: '9812300003', email: 'ravi.admin@test.khetse', role: 'admin', status: 'active', passwordHash: await bcrypt.hash('cycle2026', 10) });

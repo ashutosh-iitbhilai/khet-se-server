@@ -329,7 +329,17 @@ export async function transitionGroup(orderId: string, groupId: string, to: Grou
   }
 
   const conflict = (status: GroupStatus) =>
-    ApiError.conflict(`This order is already "${status.replace(/_/g, ' ')}" and can't be changed to "${to.replace(/_/g, ' ')}"`);
+    opts.actor === 'customer' && to === 'cancelled'
+      ? new ApiError(
+          409,
+          'ALREADY_ACCEPTED',
+          ['rejected', 'cancelled'].includes(status)
+            ? 'This part of the order is already closed.'
+            : status === 'delivered'
+              ? 'This part of the order has already been delivered.'
+              : 'The farmer has already accepted this part, so it can no longer be cancelled. Please call the farmer if something is wrong.',
+        )
+      : ApiError.conflict(`This order is already "${status.replace(/_/g, ' ')}" and can't be changed to "${to.replace(/_/g, ' ')}"`);
   // Fast, friendly check; the atomic update below is what actually guarantees it.
   if (!from.includes(group.status)) throw conflict(group.status);
 

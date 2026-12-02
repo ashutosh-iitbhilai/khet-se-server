@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { describe, expect, it } from 'vitest';
 import { Session } from '../src/models/Session';
 import { setUserStatus } from '../src/services/user.service';
-import { auth, http, registerUser, useDatabase } from './helpers';
+import { auth, http, registerUser, useDatabase, registerWithCode, signupCode } from './helpers';
 
 useDatabase();
 
@@ -30,27 +30,27 @@ describe('auth', () => {
   });
 
   it('rejects bad input with field details', async () => {
-    const res = await http().post('/api/auth/register').send({ name: 'A', email: 'nope', phone: '12345', password: 'short' });
+    const res = await registerWithCode({ name: 'A', email: 'nope', phone: '12345', password: 'short' });
     expect(res.status).toBe(400);
     const fields = res.body.error.details.map((d: { field: string }) => d.field);
     expect(fields).toEqual(expect.arrayContaining(['name', 'email', 'phone', 'password']));
     // A mobile number is required; email is not.
-    const noPhone = await http().post('/api/auth/register').send({ name: 'Asha', email: 'asha@test.khetse', password: 'pass1234' });
+    const noPhone = await registerWithCode({ name: 'Asha', email: 'asha@test.khetse', password: 'pass1234' });
     expect(noPhone.body.error.details.map((d: { field: string }) => d.field)).toEqual(['phone']);
   });
 
   it('does not allow self-registering as admin', async () => {
-    const res = await http().post('/api/auth/register').send({ name: 'Eve', phone: '9123400001', password: 'pass1234', role: 'admin' });
+    const res = await registerWithCode({ name: 'Eve', phone: '9123400001', password: 'pass1234', role: 'admin' });
     expect(res.status).toBe(400);
   });
 
   it('needs an email to sign up, and logs in with the mobile number in any common format', async () => {
-    const noEmail = await http().post('/api/auth/register').send({ name: 'Mobile Only', phone: '+91 91234-56780', email: '', password: 'pass1234' });
+    const noEmail = await registerWithCode({ name: 'Mobile Only', phone: '+91 91234-56780', email: '', password: 'pass1234' });
     expect(noEmail.status).toBe(400);
     expect(noEmail.body.error.details.map((d: { field: string }) => d.field)).toContain('email');
-    expect((await http().post('/api/auth/register').send({ name: 'Mobile Only', phone: '9123456780', password: 'pass1234' })).status).toBe(400);
+    expect((await registerWithCode({ name: 'Mobile Only', phone: '9123456780', password: 'pass1234' })).status).toBe(400);
 
-    const reg = await http().post('/api/auth/register').send({ name: 'With Email', phone: '+91 91234-56780', email: 'With.Email@Test.Khetse', password: 'pass1234' });
+    const reg = await registerWithCode({ name: 'With Email', phone: '+91 91234-56780', email: 'With.Email@Test.Khetse', password: 'pass1234' });
     expect(reg.status).toBe(201);
     expect(reg.body.data.user).toMatchObject({ phone: '9123456780', email: 'with.email@test.khetse', role: 'customer' });
     for (const identifier of ['9123456780', '+919123456780', '09123456780', '91234 56780', 'with.email@test.khetse']) {
@@ -63,11 +63,11 @@ describe('auth', () => {
   });
 
   it('signs up farmers with email and mobile, and starts their onboarding', async () => {
-    const reg = await http().post('/api/auth/register').send({ name: 'Ramesh Sahu', phone: '9123456782', email: 'ramesh@test.khetse', password: 'pass1234', role: 'farmer' }).expect(201);
+    const reg = await registerWithCode({ name: 'Ramesh Sahu', phone: '9123456782', email: 'ramesh@test.khetse', password: 'pass1234', role: 'farmer' }).expect(201);
     expect(reg.body.data.user).toMatchObject({ role: 'farmer', email: 'ramesh@test.khetse' });
     expect((await http().get('/api/onboarding/me').set(auth(reg.body.data.token))).status).toBe(200);
     // Admin accounts are never self-registered.
-    expect((await http().post('/api/auth/register').send({ name: 'Boss', phone: '9123456783', email: 'boss@test.khetse', password: 'pass1234', role: 'admin' })).status).toBe(400);
+    expect((await registerWithCode({ name: 'Boss', phone: '9123456783', email: 'boss@test.khetse', password: 'pass1234', role: 'admin' })).status).toBe(400);
   });
 
   it('logs in with email too, when the account has one', async () => {
@@ -79,10 +79,10 @@ describe('auth', () => {
 
   it('refuses duplicate mobile numbers and emails, and wrong passwords without revealing which', async () => {
     const { email, phone } = await registerUser('customer');
-    const dupPhone = await http().post('/api/auth/register').send({ name: 'Dup', phone: `+91${phone}`, email: 'dup-phone@test.khetse', password: 'pass1234' });
+    const dupPhone = await registerWithCode({ name: 'Dup', phone: `+91${phone}`, email: 'dup-phone@test.khetse', password: 'pass1234' });
     expect(dupPhone.status).toBe(409);
     expect(dupPhone.body.error.code).toBe('PHONE_TAKEN');
-    const dupEmail = await http().post('/api/auth/register').send({ name: 'Dup', phone: '9123400002', email, password: 'pass1234' });
+    const dupEmail = await registerWithCode({ name: 'Dup', phone: '9123400002', email, password: 'pass1234' });
     expect(dupEmail.body.error.code).toBe('EMAIL_TAKEN');
     const wrong = await http().post('/api/auth/login').send({ email, password: 'wrong123' });
     const unknown = await http().post('/api/auth/login').send({ email: 'ghost@test.khetse', password: 'wrong123' });
@@ -215,3 +215,28 @@ describe('sessions (short access token + rotating refresh token)', () => {
     expect((await http().post('/api/auth/login').send({ email, password: 'pass1234' })).status).toBe(403);
   });
 });
+
+describe('confirming the email when registering', () => {
+  it('creates the account only with the code emailed to that address', async () => {
+    const body = { name: 'Code Check', email: 'code.check@test.khetse', phone: '9123411111', password: 'pass1234', role: 'farmer' };
+    const none = await http().post('/api/auth/register').send(body);
+    expect(none.status).toBe(400);
+    expect(none.body.error).toMatchObject({ code: 'CODE_REQUIRED', details: [{ field: 'code' }] });
+
+    const code = (await signupCode(body.email))!;
+    expect(code).toMatch(/^\d{6}$/);
+    // A code for another address doesn't work for this one.
+    const other = (await signupCode('someone.else@test.khetse'))!;
+    expect((await http().post('/api/auth/register').send({ ...body, code: other === code ? '000000' : other })).body.error.code).toBe('OTP_INVALID');
+
+    const ok = await http().post('/api/auth/register').send({ ...body, code }).expect(201);
+    expect(ok.body.data.user).toMatchObject({ email: body.email, role: 'farmer' });
+    const { User } = await import('../src/models/User');
+    expect((await User.findOne({ email: body.email }).lean())!.emailVerifiedAt).toBeInstanceOf(Date);
+
+    // The code is used up, and a registered address gets no new code.
+    expect((await http().post('/api/auth/register').send({ ...body, phone: '9123411112', code })).body.error.code).toBe('EMAIL_TAKEN');
+    expect((await http().post('/api/auth/otp/register/request').send({ email: body.email })).body.error.code).toBe('EMAIL_TAKEN');
+  });
+});
+
