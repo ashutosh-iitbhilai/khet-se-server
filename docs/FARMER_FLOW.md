@@ -55,6 +55,22 @@ The farmer is told in the app (bell) and, for some decisions, by email.
 - A batch that expires or is rejected takes its stock off sale.
 - Stock edits are refused if orders changed the stock since the page loaded.
 
+## Photo geotag check
+
+- Farm and produce photos keep their original on Cloudinary. The server reads each photo's GPS tag from there, so the browser can't fake it.
+- **Take photo** also records the phone's location, used when the photo has no GPS tag. Phone browsers often strip it from camera photos.
+- The check is against the farm location, within `PHOTO_GEO_MAX_M` (default 1000 m):
+
+| Photo | Result |
+|---|---|
+| GPS tag or phone location at the farm | Accepted; customers see "Photo at farm" |
+| Taken further away | Product photo refused (`PHOTO_AWAY`): "taken 11.9 km from your farm" |
+| No location | Accepted, shown as "location not verified" |
+
+- **Farm photos:**
+  - in the farm form, a photo's GPS can set the farm pin ("Use location from photo");
+  - a farm photo far from the pin is not refused, but the reviewer gets a warning on the verification card.
+
 ## 5. Orders
 
 - **Notifications:** new order, accept-by time.
