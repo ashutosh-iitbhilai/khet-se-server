@@ -1,5 +1,6 @@
 /**
- * Demo marketplace for the Durg–Bhilai region: fictional farmers at real village locations, with
+ * Demo marketplace for Durg–Bhilai and the wider region (Raipur, Nava Raipur, Rajnandgaon,
+ * Bemetara, Balod, Dhamtari): fictional farmers at real (approximate) village locations, with
  * products on sale, plus a few demo customers. For showing and testing the app before real
  * farmers join.
  *
@@ -12,7 +13,8 @@
  *
  * Demo accounts use the @demo.khetse.test domain. Password: DEMO_PASSWORD from .env (or a
  * random one, printed once). Run `npm run seed:logins` afterwards for a list of logins.
- * Refused when NODE_ENV=production.
+ * Refused when NODE_ENV=production, unless the server is a demo or staging server and the
+ * command says so: `node dist/scripts/seed-region.js --demo-server` (add `--remove` to delete).
  */
 import crypto from 'crypto';
 
@@ -63,6 +65,42 @@ const FARMS: DemoFarm[] = [
   { key: 'gunderdehi', farmer: 'Tularam Sinha', phone: '9100000124', village: 'Gunderdehi', district: 'Balod', pincode: '491223', lat: 20.9400, lng: 81.2800, radiusKm: 30, years: 31, practices: ['crop-rotation'], items: [['potato', 23, 300], ['onion', 28, 200]] },
   { key: 'arjunda', farmer: 'Geeta Nishad', phone: '9100000125', village: 'Arjunda', district: 'Balod', pincode: '491225', lat: 20.9900, lng: 81.2400, radiusKm: 30, years: 12, practices: ['vermicompost'], items: [['tomato', 24, 150], ['kasuri-methi', 75, 30]] },
   { key: 'durg-kolihapuri', farmer: 'Prakash Banjare', phone: '9100000126', village: 'Kolihapuri', district: 'Durg', pincode: '491001', lat: 21.1500, lng: 81.2900, radiusKm: 12, years: 7, practices: ['no-chemical-pesticides'], items: [['okra', 39, 50], ['tomato', 27, 70], ['coriander', 15, 40]] },
+  // Wider region: Raipur, Nava Raipur, Rajnandgaon, Bemetara, Balod, Dhamtari (approximate locations).
+  { key: 'raipur-tatibandh', farmer: 'Lakshmi Sahu', phone: '9100000200', village: 'Tatibandh', district: 'Raipur', pincode: '492099', lat: 21.2585, lng: 81.5855, radiusKm: 15, years: 6, practices: ['natural-farming'], items: [['tomato', 28, 120], ['onion', 31, 150], ['coriander', 16, 40]] },
+  { key: 'raipur-saddu', farmer: 'Mahesh Yadav', phone: '9100000201', village: 'Saddu', district: 'Raipur', pincode: '492014', lat: 21.299, lng: 81.663, radiusKm: 12, years: 13, practices: ['vermicompost'], items: [['potato', 26, 200], ['cauliflower', 35, 60], ['green-chilli', 57, 25]] },
+  { key: 'raipur-hasaud', farmer: 'Shanti Verma', phone: '9100000202', village: 'Mandir Hasaud', district: 'Raipur', pincode: '492101', lat: 21.226, lng: 81.7738, radiusKm: 18, years: 20, practices: ['drip-irrigation'], items: [['spinach', 22, 60], ['okra', 44, 50], ['brinjal', 32, 70]] },
+  { key: 'raipur-gondwara', farmer: 'Ravi Dhruw', phone: '9100000203', village: 'Gondwara', district: 'Raipur', pincode: '492003', lat: 21.2805, lng: 81.6105, radiusKm: 15, years: 27, practices: ['crop-rotation'], items: [['cabbage', 27, 70], ['carrot', 41, 50], ['green-peas', 73, 30]] },
+  { key: 'raipur-dharsiwa', farmer: 'Basant Sahu', phone: '9100000204', village: 'Dharsiwa', district: 'Raipur', pincode: '493221', lat: 21.374, lng: 81.66, radiusKm: 20, years: 9, practices: ['no-chemical-pesticides'], items: [['tomato', 30, 150], ['green-beans', 59, 40], ['garlic', 139, 30]] },
+  { key: 'raipur-birgaon', farmer: 'Usha Netam', phone: '9100000205', village: 'Birgaon', district: 'Raipur', pincode: '492003', lat: 21.304, lng: 81.623, radiusKm: 12, years: 16, practices: ['natural-farming'], items: [['onion', 29, 200], ['dried-red-chilli', 118, 30], ['kasuri-methi', 78, 25]] },
+  { key: 'raipur-siltara', farmer: 'Kailash Patel', phone: '9100000206', village: 'Siltara', district: 'Raipur', pincode: '493111', lat: 21.372, lng: 81.678, radiusKm: 15, years: 23, practices: ['vermicompost'], items: [['brinjal', 29, 90], ['tomato', 31, 100], ['sun-dried-tomato', 149, 15]] },
+  { key: 'raipur-bhatagaon', farmer: 'Neelam Sinha', phone: '9100000207', village: 'Bhatagaon', district: 'Raipur', pincode: '492013', lat: 21.212, lng: 81.645, radiusKm: 10, years: 30, practices: ['drip-irrigation'], items: [['okra', 42, 60], ['coriander', 17, 50], ['dehydrated-vegetable-mix', 162, 20]] },
+  { key: 'raipur-mana', farmer: 'Dharmendra Kurre', phone: '9100000208', village: 'Mana', district: 'Raipur', pincode: '492015', lat: 21.196, lng: 81.73, radiusKm: 15, years: 12, practices: ['crop-rotation'], items: [['tomato', 31, 120], ['onion', 34, 150], ['coriander', 19, 40]] },
+  { key: 'naya-raipur-rakhi', farmer: 'Jamuna Chandrakar', phone: '9100000209', village: 'Rakhi', district: 'Raipur', pincode: '492101', lat: 21.16, lng: 81.79, radiusKm: 25, years: 19, practices: ['no-chemical-pesticides'], items: [['potato', 29, 200], ['cauliflower', 38, 60], ['green-chilli', 60, 25]] },
+  { key: 'raipur-abhanpur', farmer: 'Hiralal Sahu', phone: '9100000210', village: 'Abhanpur', district: 'Raipur', pincode: '493661', lat: 21.054, lng: 81.744, radiusKm: 25, years: 26, practices: ['natural-farming'], items: [['spinach', 20, 60], ['okra', 42, 50], ['brinjal', 30, 70]] },
+  { key: 'raipur-arang', farmer: 'Sunil Banjare', phone: '9100000211', village: 'Arang', district: 'Raipur', pincode: '493441', lat: 21.196, lng: 81.969, radiusKm: 25, years: 8, practices: ['vermicompost'], items: [['cabbage', 25, 70], ['carrot', 39, 50], ['green-peas', 71, 30]] },
+  { key: 'raipur-tilda', farmer: 'Parvati Yadav', phone: '9100000212', village: 'Tilda', district: 'Raipur', pincode: '493114', lat: 21.553, lng: 81.79, radiusKm: 25, years: 15, practices: ['drip-irrigation'], items: [['tomato', 28, 150], ['green-beans', 57, 40], ['garlic', 137, 30]] },
+  { key: 'raipur-kharora', farmer: 'Gopal Verma', phone: '9100000213', village: 'Kharora', district: 'Raipur', pincode: '493225', lat: 21.406, lng: 81.933, radiusKm: 25, years: 22, practices: ['crop-rotation'], items: [['onion', 32, 200], ['dried-red-chilli', 121, 30], ['kasuri-methi', 81, 25]] },
+  { key: 'raipur-mandhar', farmer: 'Sushila Dewangan', phone: '9100000214', village: 'Mandhar', district: 'Raipur', pincode: '492015', lat: 21.205, lng: 81.548, radiusKm: 15, years: 29, practices: ['no-chemical-pesticides'], items: [['brinjal', 32, 90], ['tomato', 34, 100], ['sun-dried-tomato', 152, 15]] },
+  { key: 'raipur-sarona', farmer: 'Manoj Thakur', phone: '9100000215', village: 'Sarona', district: 'Raipur', pincode: '492010', lat: 21.228, lng: 81.598, radiusKm: 12, years: 11, practices: ['natural-farming'], items: [['okra', 40, 60], ['coriander', 15, 50], ['dehydrated-vegetable-mix', 160, 20]] },
+  { key: 'durg-somni', farmer: 'Kanti Sahu', phone: '9100000216', village: 'Somni', district: 'Durg', pincode: '491001', lat: 21.133, lng: 81.27, radiusKm: 15, years: 18, practices: ['vermicompost'], items: [['tomato', 29, 120], ['onion', 32, 150], ['coriander', 17, 40]] },
+  { key: 'durg-bori', farmer: 'Ramprasad Nishad', phone: '9100000217', village: 'Bori', district: 'Durg', pincode: '491335', lat: 21.07, lng: 81.18, radiusKm: 20, years: 25, practices: ['drip-irrigation'], items: [['potato', 27, 200], ['cauliflower', 36, 60], ['green-chilli', 58, 25]] },
+  { key: 'durg-nikum', farmer: 'Jyoti Markam', phone: '9100000218', village: 'Nikum', district: 'Durg', pincode: '491001', lat: 21.062, lng: 81.355, radiusKm: 20, years: 7, practices: ['crop-rotation'], items: [['spinach', 23, 60], ['okra', 45, 50], ['brinjal', 33, 70]] },
+  { key: 'durg-andha', farmer: 'Tikaram Verma', phone: '9100000219', village: 'Andha', district: 'Durg', pincode: '491001', lat: 21.24, lng: 81.2, radiusKm: 18, years: 14, practices: ['no-chemical-pesticides'], items: [['cabbage', 28, 70], ['carrot', 42, 50], ['green-peas', 74, 30]] },
+  { key: 'durg-kumhari-jamgaon', farmer: 'Saroj Patel', phone: '9100000220', village: 'Jamgaon M', district: 'Durg', pincode: '491111', lat: 21.15, lng: 81.57, radiusKm: 20, years: 21, practices: ['natural-farming'], items: [['tomato', 26, 150], ['green-beans', 55, 40], ['garlic', 135, 30]] },
+  { key: 'durg-ruwabandha', farmer: 'Raju Sahu', phone: '9100000221', village: 'Ruwabandha', district: 'Durg', pincode: '490023', lat: 21.19, lng: 81.39, radiusKm: 10, years: 28, practices: ['vermicompost'], items: [['onion', 30, 200], ['dried-red-chilli', 119, 30], ['kasuri-methi', 79, 25]] },
+  { key: 'bhilai-marodaa', farmer: 'Asha Chandrakar', phone: '9100000222', village: 'Maroda', district: 'Durg', pincode: '490024', lat: 21.155, lng: 81.405, radiusKm: 12, years: 10, practices: ['drip-irrigation'], items: [['brinjal', 30, 90], ['tomato', 32, 100], ['sun-dried-tomato', 150, 15]] },
+  { key: 'bhilai-hathkhoj', farmer: 'Vinod Yadav', phone: '9100000223', village: 'Hathkhoj', district: 'Durg', pincode: '490026', lat: 21.24, lng: 81.4, radiusKm: 12, years: 17, practices: ['crop-rotation'], items: [['okra', 43, 60], ['coriander', 18, 50], ['dehydrated-vegetable-mix', 163, 20]] },
+  { key: 'bhilai-khursipar', farmer: 'Nirmala Kurre', phone: '9100000224', village: 'Khursipar', district: 'Durg', pincode: '490011', lat: 21.188, lng: 81.395, radiusKm: 10, years: 24, practices: ['no-chemical-pesticides'], items: [['tomato', 32, 120], ['onion', 35, 150], ['coriander', 20, 40]] },
+  { key: 'bhilai-dhaba', farmer: 'Deepak Dewangan', phone: '9100000225', village: 'Dhaba', district: 'Durg', pincode: '490024', lat: 21.275, lng: 81.465, radiusKm: 15, years: 6, practices: ['natural-farming'], items: [['potato', 25, 200], ['cauliflower', 34, 60], ['green-chilli', 56, 25]] },
+  { key: 'rajnandgaon-city', farmer: 'Ramkumar Sahu', phone: '9100000226', village: 'Rajnandgaon', district: 'Rajnandgaon', pincode: '491441', lat: 21.097, lng: 81.03, radiusKm: 25, years: 13, practices: ['vermicompost'], items: [['spinach', 21, 60], ['okra', 43, 50], ['brinjal', 31, 70]] },
+  { key: 'rajnandgaon-somni', farmer: 'Kusum Verma', phone: '9100000227', village: 'Somni', district: 'Rajnandgaon', pincode: '491441', lat: 21.065, lng: 81.08, radiusKm: 25, years: 20, practices: ['drip-irrigation'], items: [['cabbage', 26, 70], ['carrot', 40, 50], ['green-peas', 72, 30]] },
+  { key: 'rajnandgaon-tedesara', farmer: 'Bhola Patel', phone: '9100000228', village: 'Tedesara', district: 'Rajnandgaon', pincode: '491441', lat: 21.14, lng: 81.1, radiusKm: 25, years: 27, practices: ['crop-rotation'], items: [['tomato', 29, 150], ['green-beans', 58, 40], ['garlic', 138, 30]] },
+  { key: 'bemetara-city', farmer: 'Indra Thakur', phone: '9100000229', village: 'Bemetara', district: 'Bemetara', pincode: '491335', lat: 21.715, lng: 81.533, radiusKm: 25, years: 9, practices: ['no-chemical-pesticides'], items: [['onion', 33, 200], ['dried-red-chilli', 122, 30], ['kasuri-methi', 82, 25]] },
+  { key: 'bemetara-saja', farmer: 'Phool Bai Sahu', phone: '9100000230', village: 'Saja', district: 'Bemetara', pincode: '491331', lat: 21.45, lng: 81.385, radiusKm: 25, years: 16, practices: ['natural-farming'], items: [['brinjal', 28, 90], ['tomato', 30, 100], ['sun-dried-tomato', 148, 15]] },
+  { key: 'bemetara-berla', farmer: 'Shyam Banjare', phone: '9100000231', village: 'Berla', district: 'Bemetara', pincode: '491331', lat: 21.505, lng: 81.43, radiusKm: 25, years: 23, practices: ['vermicompost'], items: [['okra', 41, 60], ['coriander', 16, 50], ['dehydrated-vegetable-mix', 161, 20]] },
+  { key: 'balod-city', farmer: 'Kamal Sinha', phone: '9100000232', village: 'Balod', district: 'Balod', pincode: '491226', lat: 20.73, lng: 81.205, radiusKm: 25, years: 30, practices: ['drip-irrigation'], items: [['tomato', 30, 120], ['onion', 33, 150], ['coriander', 18, 40]] },
+  { key: 'balod-gurur', farmer: 'Sundari Netam', phone: '9100000233', village: 'Gurur', district: 'Balod', pincode: '491227', lat: 20.675, lng: 81.41, radiusKm: 25, years: 12, practices: ['crop-rotation'], items: [['potato', 28, 200], ['cauliflower', 37, 60], ['green-chilli', 59, 25]] },
+  { key: 'dhamtari-kurud', farmer: 'Ashok Sahu', phone: '9100000234', village: 'Kurud', district: 'Dhamtari', pincode: '493663', lat: 20.83, lng: 81.72, radiusKm: 25, years: 19, practices: ['no-chemical-pesticides'], items: [['spinach', 24, 60], ['okra', 46, 50], ['brinjal', 34, 70]] },
 ];
 
 // Demo shoppers at real localities, to try ordering.
@@ -79,7 +117,11 @@ const emailOf = (key: string) => `${key}@${DOMAIN}`;
 
 async function main() {
   const { env } = await import('../config/env');
-  if (env.NODE_ENV === 'production') throw new Error('seed:region is for development and demos only');
+  // A real marketplace must never get fictional farmers by accident. A server that only hosts a
+  // demo (NODE_ENV=production, but no real users) opts in explicitly with --demo-server.
+  if (env.NODE_ENV === 'production' && !process.argv.includes('--demo-server')) {
+    throw new Error('seed:region adds fictional demo farmers. On a demo or staging server, run it again with --demo-server. Never on the real marketplace.');
+  }
   const { connectDatabase, disconnectDatabase } = await import('../config/db');
   await connectDatabase();
   try {
@@ -154,7 +196,7 @@ async function seed(demoPassword?: string) {
     madeCustomers++;
   }
 
-  console.log(`Demo region ready: ${madeFarms} new farms with ${madeListings} products, ${madeCustomers} new customers (Durg–Bhilai).`);
+  console.log(`Demo region ready: ${madeFarms} new farms with ${madeListings} products, ${madeCustomers} new customers (Durg–Bhilai and around)`);
   if (!demoPassword && (madeFarms || madeCustomers)) console.log(`Password for the new demo accounts: ${password}`);
   console.log('Logins: npm run seed:logins (writes .demo-logins.md). Remove everything: npm run seed:region -- --remove');
 }
