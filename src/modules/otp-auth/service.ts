@@ -87,7 +87,7 @@ export async function requestOtp(rawEmail: string, ip?: string, purpose: OtpPurp
   } catch (err) {
     await OtpChallenge.deleteOne({ _id: challenge._id });
     logger.error('Login code could not be sent', err);
-    throw new ApiError(502, 'SMS_FAILED', 'We could not send the code. Please try again in a minute.');
+    throw new ApiError(502, 'EMAIL_FAILED', 'We could not send the code. Please try again in a minute.');
   }
   return {
     sentTo: masked(email),
