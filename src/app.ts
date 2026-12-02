@@ -42,6 +42,10 @@ export function createApp() {
   if (env.NODE_ENV !== 'test') app.use(morgan(isProd ? 'combined' : 'dev'));
 
   app.use('/api', apiLimiter, apiRoutes);
+  // Someone opening the API address in a browser: point them to the website.
+  app.get('/', (_req, res) => {
+    res.json({ success: true, data: { service: 'Khet Se API', message: `This is the API. Open the website at ${env.WEB_URL}`, website: env.WEB_URL, health: '/api/health' } });
+  });
 
   app.use(notFoundHandler);
   app.use(errorHandler);
