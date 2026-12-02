@@ -35,3 +35,12 @@ All numbers are in `DISPATCH` at the top of the service.
 New indexes (partner `lastLocation` 2dsphere, delivery offers): run `npm run db:indexes:prod` after deploying, before partners go online.
 
 Demo partners: `node dist/scripts/seed-region.js --demo-server` adds six approved partners (mobiles 9300000101–106, the demo password).
+
+## Live tracking for the customer (`src/services/tracking.service.ts`)
+
+`GET /api/orders/:id/groups/:groupId/tracking` (the order's customer only) returns where the delivery is:
+
+- **Delivery partner:** their live location from taking the job (stage `to_farm`, distance to the farm) until delivery (stage `to_you`).
+- **Farmer delivering themself:** the location their order page shares while the order is out for delivery (`POST /api/orders/:id/groups/:groupId/location`, starts by itself when they tap "I'll deliver it"; stored on the delivery record and cleared when it is delivered or cancelled).
+
+With the distance and a rough arrival time (straight line × 1.3 at 20 km/h). A location older than 3 minutes is shown as "last seen", not live. The customer's order page shows it on a map, refreshed every 10 s.

@@ -50,6 +50,8 @@ export interface IDelivery {
   offers: IDeliveryOffer[];
   wave: number;
   nextWaveAt?: Date | null;
+  /** A farmer delivering themself: their phone's position while out for delivery (cleared when it ends). */
+  tracking?: { location: GeoPoint; accuracyM?: number; at: Date } | null;
   assignedAt?: Date;
   outAt?: Date;
   deliveredAt?: Date;
@@ -94,6 +96,10 @@ const deliverySchema = new Schema<IDelivery>(
     },
     wave: { type: Number, default: 0 },
     nextWaveAt: { type: Date, default: null },
+    tracking: {
+      type: new Schema({ location: { type: pointSchema, required: true }, accuracyM: Number, at: { type: Date, required: true } }, { _id: false }),
+      default: null,
+    },
     assignedAt: Date,
     outAt: Date,
     deliveredAt: Date,

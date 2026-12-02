@@ -35,3 +35,6 @@ export const presenceSchema = z.object({
 });
 
 export const locationSchema = z.object({ body: liveLocation });
+
+/** A farmer delivering an order themself: their phone's location. */
+export const groupLocationSchema = z.object({ params: z.object({ id: objectId, groupId: objectId }), body: liveLocation });

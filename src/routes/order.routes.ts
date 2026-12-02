@@ -3,7 +3,8 @@ import { limiter } from '../middleware/rateLimit';
 import { z } from 'zod';
 import * as ctrl from '../controllers/order.controller';
 import * as deliveryCtrl from '../controllers/delivery.controller';
-import { groupDeliverySchema } from '../validators/delivery.validator';
+import { groupDeliverySchema, groupLocationSchema } from '../validators/delivery.validator';
+import * as tracking from '../services/tracking.service';
 import { asyncHandler } from '../utils/asyncHandler';
 import { validate } from '../middleware/validate';
 import { authenticate, authorize } from '../middleware/auth';
@@ -44,6 +45,13 @@ export const orderRoutes = Router()
   // Farmer hands the delivery to a Khet Se delivery partner (POST) or takes it back (DELETE).
   .post('/:id/groups/:groupId/delivery-partner', ...farmerOnly, validate(groupDeliverySchema), asyncHandler(deliveryCtrl.requestPartner))
   .delete('/:id/groups/:groupId/delivery-partner', ...farmerOnly, validate(groupDeliverySchema), asyncHandler(deliveryCtrl.cancelPartnerRequest))
+  // Live tracking: the customer sees where their delivery is; a farmer delivering it shares their location.
+  .get('/:id/groups/:groupId/tracking', ...customerOnly, validate(groupDeliverySchema), asyncHandler(async (req, res) => {
+    res.json({ success: true, data: await tracking.trackingFor(req.auth!.userId, req.auth!.role, req.params.id, req.params.groupId) });
+  }))
+  .post('/:id/groups/:groupId/location', ...farmerOnly, validate(groupLocationSchema), asyncHandler(async (req, res) => {
+    res.json({ success: true, data: await tracking.shareFarmerLocation(req.auth!.userId, req.params.id, req.params.groupId, req.body) });
+  }))
   .post('/:id/pay', ...customerOnly, validate(orderIdSchema), asyncHandler(ctrl.retryPayment));
 
 const verifySchema = z.object({

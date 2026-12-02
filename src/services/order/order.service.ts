@@ -396,9 +396,10 @@ async function syncDeliveryRecord(order: OrderDocument, g: OrderDocument['groups
   } else if (to === 'out_for_delivery') {
     await Delivery.updateOne(key, { $set: { status: 'out_for_delivery', outAt: now } }, { session });
   } else if (to === 'delivered') {
-    await Delivery.updateOne(key, { $set: { status: 'delivered', deliveredAt: now } }, { session });
+    // Live location is only shared while on the way.
+    await Delivery.updateOne(key, { $set: { status: 'delivered', deliveredAt: now, tracking: null } }, { session });
   } else if (to === 'cancelled' || to === 'rejected') {
-    await Delivery.updateOne(key, { $set: { status: 'cancelled' } }, { session });
+    await Delivery.updateOne(key, { $set: { status: 'cancelled', tracking: null } }, { session });
   }
 }
 
