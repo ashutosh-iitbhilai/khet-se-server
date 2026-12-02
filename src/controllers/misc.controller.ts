@@ -1,3 +1,4 @@
+import { sendAuth, sessionMeta } from './auth.controller';
 import type { Request, Response } from 'express';
 import * as geoService from '../services/geo.service';
 import * as uploadService from '../services/upload.service';
@@ -20,6 +21,9 @@ export async function signUpload(req: Request, res: Response) {
   res.json({ success: true, data: uploadService.signUpload(req.body.kind, req.auth!.userId) });
 }
 
+export async function startSelling(req: Request, res: Response) {
+  sendAuth(res, 200, await userService.startSelling(req.auth!.userId, sessionMeta(req)));
+}
 export async function updateMe(req: Request, res: Response) {
   res.json({ success: true, data: { user: await userService.updateMe(req.auth!.userId, req.body) } });
 }

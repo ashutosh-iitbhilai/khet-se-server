@@ -578,6 +578,42 @@ export async function legacyDecision(adminId: string, farmerId: string, input: L
   return { id: String(farmerId), profileStatus: fresh!.profileStatus, organicStatus: fresh!.organicCertification.status, onboardingState: fresh!.onboardingState, applied };
 }
 
+const EARTH_RADIUS_M = 6_378_100;
+
+/**
+ * Signs that two accounts may be the same person or a copied application, for the reviewer:
+ * another farmer's farm within 100 m, or another farmer with the same ID type and last 4 digits.
+ * Warnings only: neighbouring farms and matching last digits can be genuine.
+ */
+export async function duplicateWarnings(farmerId: Types.ObjectId, personal: Answers): Promise<string[]> {
+  const warnings: string[] = [];
+  const farms = await Farm.find({ farmer: farmerId, location: { $exists: true } }, 'name location').lean();
+  for (const f of farms) {
+    const near = await Farm.find(
+      { farmer: { $ne: farmerId }, location: { $geoWithin: { $centerSphere: [f.location.coordinates, 100 / EARTH_RADIUS_M] } } },
+      'name farmer location',
+    )
+      .populate<{ farmer: { user: { name: string } } }>({ path: 'farmer', select: 'user', populate: { path: 'user', select: 'name' } })
+      .limit(3)
+      .lean();
+    for (const n of near) {
+      const m = Math.round(distanceM(fromPoint(f.location), fromPoint(n.location)));
+      warnings.push(`Farm “${f.name}” is ${m} m from “${n.name}” of another farmer (${n.farmer?.user?.name ?? 'unknown'}). Check it is not the same land.`);
+    }
+  }
+  if (personal.idType && personal.idLast4) {
+    const same = await onboarding.OnboardingApplication.find(
+      { program: PROGRAM, 'subject.id': { $ne: farmerId }, 'steps.personal.values.idType': personal.idType, 'steps.personal.values.idLast4': new RegExp(`^${String(personal.idLast4)}$`, 'i') },
+      'user',
+    )
+      .populate<{ user: { name: string } }>('user', 'name')
+      .limit(3)
+      .lean();
+    for (const a of same) warnings.push(`Same ID type and last 4 characters as another farmer (${a.user?.name ?? 'unknown'}). Compare the ID documents.`);
+  }
+  return warnings;
+}
+
 /** What a reviewer needs to see for each farmer: application answers, ID document, farm photos. */
 export async function reviewDetails(farmerIds: Types.ObjectId[]) {
   const apps = await onboarding.OnboardingApplication.find({ program: PROGRAM, 'subject.type': 'farmer', 'subject.id': { $in: farmerIds } }).lean();

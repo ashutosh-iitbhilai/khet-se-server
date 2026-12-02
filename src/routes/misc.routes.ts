@@ -21,4 +21,7 @@ export const uploadRoutes = Router()
   .get('/config', asyncHandler(ctrl.uploadConfig))
   .post('/sign', authenticate, authorize('farmer', 'admin'), validate(signSchema), asyncHandler(ctrl.signUpload));
 
-export const userRoutes = Router().patch('/me', authenticate, validate(updateMeSchema), asyncHandler(ctrl.updateMe));
+export const userRoutes = Router()
+  .patch('/me', authenticate, validate(updateMeSchema), asyncHandler(ctrl.updateMe))
+  // A customer turns this account into a farmer account.
+  .post('/me/start-selling', authenticate, authorize('customer'), asyncHandler(ctrl.startSelling));

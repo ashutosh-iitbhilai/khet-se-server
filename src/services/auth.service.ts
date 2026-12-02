@@ -15,10 +15,13 @@ export async function register(input: RegisterInput, meta: SessionMeta = {}): Pr
       { field: 'phone', message: 'Already registered' },
     ]);
   }
-  if (input.email && (await User.exists({ email: input.email }))) {
-    throw new ApiError(409, 'EMAIL_TAKEN', 'An account with this email already exists. Log in instead.', [
-      { field: 'email', message: 'Already registered' },
-    ]);
+  const existing = input.email ? await User.findOne({ email: input.email }, 'role').lean() : null;
+  if (existing) {
+    // A shopper who now wants to sell keeps one account: they switch it from their profile.
+    const msg = existing.role === 'customer' && input.role === 'farmer'
+      ? 'This email already has a customer account. Log in and choose “Start selling” in your profile to sell with the same account.'
+      : 'An account with this email already exists. Log in instead.';
+    throw new ApiError(409, 'EMAIL_TAKEN', msg, [{ field: 'email', message: 'Already registered' }]);
   }
 
   const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);

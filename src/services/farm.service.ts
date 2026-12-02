@@ -1,3 +1,4 @@
+import { escapeRegex } from '../utils/pagination';
 import { Farm, type FarmDocument } from '../models/Farm';
 import { Inventory } from '../models/Inventory';
 import { toPoint } from '../models/common';
@@ -23,6 +24,17 @@ export async function getOwned(userId: string, farmId: string): Promise<FarmDocu
   return farm;
 }
 
+/** Two farms of one farmer can't share a name: they would be impossible to tell apart. */
+async function assertNameFree(farmerId: unknown, name: string | undefined, exceptId?: unknown) {
+  if (!name) return;
+  const taken = await Farm.exists({
+    farmer: farmerId,
+    name: new RegExp(`^${escapeRegex(name.trim())}$`, 'i'),
+    ...(exceptId ? { _id: { $ne: exceptId } } : {}),
+  });
+  if (taken) throw new ApiError(409, 'FARM_NAME_TAKEN', 'You already have a farm with this name. Choose a different name.', [{ field: 'name', message: 'Already used for another of your farms' }]);
+}
+
 export async function create(userId: string, input: FarmInput) {
   const farmer = await requireFarmer(userId);
   const count = await Farm.countDocuments({ farmer: farmer._id });
@@ -30,6 +42,7 @@ export async function create(userId: string, input: FarmInput) {
     throw ApiError.conflict(`You can register up to ${MAX_FARMS_PER_FARMER} farms`);
   }
 
+  await assertNameFree(farmer._id, input.name);
   const { location, ...rest } = input;
   const farm = await Farm.create({ ...rest, farmer: farmer._id, location: toPoint(location.lng, location.lat) });
   // New farms start PENDING verification; they open a review case if the farmer has applied.
@@ -40,6 +53,7 @@ export async function create(userId: string, input: FarmInput) {
 
 export async function update(userId: string, farmId: string, input: Partial<FarmInput>) {
   const farm = await getOwned(userId, farmId);
+  if (input.name && input.name.trim().toLowerCase() !== farm.name.toLowerCase()) await assertNameFree(farm.farmer, input.name, farm._id);
   const { location, address, ...rest } = input;
   const before = farm.location ? { coordinates: [...farm.location.coordinates] as [number, number] } : undefined;
   farm.set(rest);

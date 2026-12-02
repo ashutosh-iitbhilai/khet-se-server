@@ -2,7 +2,7 @@
  * Admin console: platform overview, people (customers, farmers, delivery partners), farmer
  * verification, orders and transactions. Every change is written to the audit trail.
  */
-import { legacyDecision, reviewDetails, type AppliedDecision, type ProfileDecision, type ReviewDecision } from '../modules/farmer-onboarding';
+import { duplicateWarnings, legacyDecision, reviewDetails, type AppliedDecision, type ProfileDecision, type ReviewDecision } from '../modules/farmer-onboarding';
 import { Types, type FilterQuery } from 'mongoose';
 import { AdminAction, type AdminActionType } from '../models/AdminAction';
 import { Address } from '../models/Address';
@@ -276,6 +276,7 @@ export async function verificationQueue(kind: QueueKind, page: number, limit: nu
     Inventory.aggregate<{ _id: Types.ObjectId; n: number }>([{ $match: { farmer: { $in: ids }, isActive: true } }, { $group: { _id: '$farmer', n: { $sum: 1 } } }]),
     reviewDetails(ids),
   ]);
+  const warnings = new Map(await Promise.all(rows.map(async (f) => [String(f._id), await duplicateWarnings(f._id, details.get(String(f._id))?.personal ?? {})] as const)));
   return {
     items: rows.map((f) => {
       const d = details.get(String(f._id));
@@ -296,6 +297,7 @@ export async function verificationQueue(kind: QueueKind, page: number, limit: nu
             state: x.workflow?.state, reason: x.workflow?.reason,
           })),
         activeListings: listings.find((l) => String(l._id) === String(f._id))?.n ?? 0,
+        warnings: warnings.get(String(f._id)) ?? [],
         waitingSince: d?.submittedAt ?? f.updatedAt,
       };
     }),

@@ -72,10 +72,11 @@ export async function placeOrder(customerId: string, idempotencyKey: string, inp
 
   const [address, customer] = await Promise.all([
     Address.findOne({ _id: input.addressId, user: customerId }),
-    User.findById(customerId, 'status'),
+    User.findById(customerId, 'status role'),
   ]);
+  // Checked here as well as in the login token, which keeps the old role for up to 15 minutes.
+  if (customer?.status !== 'active' || customer.role !== 'customer') throw ApiError.forbidden('Your account cannot place orders');
   if (!address) throw ApiError.notFound('Delivery address not found');
-  if (customer?.status !== 'active') throw ApiError.forbidden('Your account cannot place orders');
 
   const [lng, lat] = address.location.coordinates;
   const q = await buildQuote(input.items, { lng, lat });

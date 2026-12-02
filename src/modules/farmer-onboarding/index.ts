@@ -10,6 +10,7 @@ export {
   legacyCertificate,
   legacyDecision,
   reviewDetails,
+  duplicateWarnings,
   type ProfileDecision,
   type ReviewDecision,
   type AppliedDecision,

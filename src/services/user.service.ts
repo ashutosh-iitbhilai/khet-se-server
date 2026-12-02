@@ -1,6 +1,8 @@
 import { User } from '../models/User';
 import { ApiError } from '../utils/ApiError';
-import { endAllSessions } from './session.service';
+import { endAllSessions, startSession, type SessionMeta } from './session.service';
+import { ensureFarmerForUser } from './farmer.service';
+import { Order } from '../models/Order';
 import type { UpdateMeInput } from '../validators/user.validator';
 
 export async function updateMe(userId: string, input: UpdateMeInput) {
@@ -33,4 +35,24 @@ export async function setUserStatus(userId: string, status: 'active' | 'suspende
   if (!user) throw ApiError.notFound('User not found');
   if (status === 'suspended') await endAllSessions(user._id, 'suspended');
   return user;
+}
+
+/**
+ * A customer starts selling: the same account (same email and mobile) becomes a farmer account
+ * and goes through farmer verification. Farmers can't shop, so open orders must finish first.
+ * Every session is ended (the role is part of the login), and a new one is started here.
+ */
+export async function startSelling(userId: string, meta: SessionMeta = {}) {
+  const user = await User.findById(userId);
+  if (!user) throw ApiError.notFound('User not found');
+  if (user.role === 'farmer') throw ApiError.conflict('This account is already a farmer account');
+  if (user.role !== 'customer') throw ApiError.forbidden();
+  if (!user.phone) throw ApiError.badRequest('Add your mobile number first: customers and our team reach farmers on it', [{ field: 'phone', message: 'Required to sell' }]);
+  const open = await Order.countDocuments({ customer: user._id, status: { $in: ['placed', 'in_progress'] } });
+  if (open) throw new ApiError(409, 'OPEN_ORDERS', `You have ${open} order${open === 1 ? '' : 's'} still in progress. Start selling once ${open === 1 ? 'it is' : 'they are'} delivered or cancelled.`);
+  const updated = await User.findOneAndUpdate({ _id: user._id, role: 'customer' }, { $set: { role: 'farmer' } }, { new: true });
+  if (!updated) throw ApiError.conflict('This account changed in the meantime. Reload and try again.');
+  await ensureFarmerForUser(updated._id);
+  await endAllSessions(updated._id, 'role_changed');
+  return startSession(updated, meta);
 }

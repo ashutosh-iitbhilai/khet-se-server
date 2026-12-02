@@ -20,8 +20,11 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   } else if (err instanceof mongoose.Error.CastError) {
     error = ApiError.badRequest(`Invalid ${err.path}`);
   } else if (err?.code === 11000) {
-    const field = Object.keys(err.keyValue ?? {})[0] ?? 'field';
-    error = ApiError.conflict(`Duplicate value for ${field}`);
+    // Usually two requests racing past the "already exists" check (e.g. a double-tapped sign-up).
+    const field = Object.keys(err.keyValue ?? err.keyPattern ?? {})[0] ?? 'field';
+    if (field === 'email') error = new ApiError(409, 'EMAIL_TAKEN', 'An account with this email already exists. Log in instead.', [{ field: 'email', message: 'Already registered' }]);
+    else if (field === 'phone') error = new ApiError(409, 'PHONE_TAKEN', 'An account with this mobile number already exists. Log in instead.', [{ field: 'phone', message: 'Already registered' }]);
+    else error = ApiError.conflict('This already exists. Refresh and try again.');
   } else if (err?.type === 'entity.parse.failed') {
     error = ApiError.badRequest('Malformed JSON body');
   } else {
