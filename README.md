@@ -222,9 +222,3 @@ src/
 test/            API integration tests
 docs/            architecture + deployment
 ```
-
-## Status
-
-All six planned phases are complete: auth, farmer onboarding, geo recommendations, marketplace pages, ordering and payments, tests, performance work, and deployment.
-
-**Next:** admin console (farmer verification, catalogue), written reviews, notifications, farm pickup, automatic refunds.
