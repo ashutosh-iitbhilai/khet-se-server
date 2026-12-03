@@ -177,9 +177,3 @@ Each item is one change, tested before moving on.
 5. **M7** upload restrictions.
 6. **Stock-reservation check:** a script/job that recomputes `quantityReserved` from open orders and reports drift (safety net for the standalone-MongoDB crash window).
 
-Later phases:
-- **Phase 3:** M2, M3, L1, L4, M8.
-- **Phase 4:** batches (M6), forecasting, route ordering, H3 cache cells.
-- **Phase 5:** M4, M5 (BullMQ, Pino, request IDs, metrics).
-- **Phase 6:** k6 scenarios, tests and docs.
-- **Separate product work:** M9 (reviews, notifications, admin console; password reset and Google sign-in are done).
